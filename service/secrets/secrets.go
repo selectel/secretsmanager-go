@@ -28,7 +28,8 @@ func New(url string, client *httpclient.HTTPClient) *Service {
 }
 
 func (s Service) List(ctx context.Context) (Secrets, error) {
-	rawEndpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion)
+	// The API serves the list at "/v1/": without the trailing slash it answers 404.
+	rawEndpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion+"/")
 	if err != nil {
 		return Secrets{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,

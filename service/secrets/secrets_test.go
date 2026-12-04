@@ -82,8 +82,9 @@ func (suite *SecretsSuite) TestList() {
 		},
 	}
 
-	gock.New(testDummyEndpoint+"?").
-		Get("").
+	// The API answers 404 for /v1 without a trailing slash, so it must be exact.
+	gock.New(testDummyEndpoint).
+		Get("/v1/$").
 		MatchParam("list", "").
 		Reply(http.StatusOK).
 		File("./fixtures/secrets-response-data.json")
