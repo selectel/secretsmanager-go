@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/require"
 
@@ -152,6 +154,24 @@ func TestDoRequestBackendError(t *testing.T) {
 				require.Contains(t, smErr.Desc, s)
 			}
 			require.Less(t, len(smErr.Desc), 1000)
+		})
+	}
+}
+
+func TestDoRequestBackendErrorKeepsValidUTF8(t *testing.T) {
+	// "ы" takes two bytes, so with an odd number of leading ASCII bytes
+	// the byte limit falls in the middle of a rune.
+	for _, prefix := range []string{"", "x", "xx", "xxx"} {
+		t.Run("prefix "+strconv.Itoa(len(prefix)), func(t *testing.T) {
+			err := doBackendRequest(t, backendErrorTest{
+				code: http.StatusBadGateway,
+				body: prefix + strings.Repeat("ы", 1000),
+			})
+
+			var smErr secretsmanagererrors.Error
+			require.ErrorAs(t, err, &smErr)
+			require.True(t, utf8.ValidString(smErr.Desc), smErr.Desc)
+			require.True(t, strings.HasSuffix(smErr.Desc, "ы..."), smErr.Desc)
 		})
 	}
 }

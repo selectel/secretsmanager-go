@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
@@ -164,12 +165,23 @@ func statusCodeError(statusCode int, body []byte) error {
 	desc := fmt.Sprintf("HTTP status %d", statusCode)
 	if text := strings.TrimSpace(string(body)); text != "" {
 		if len(text) > maxErrorBodyLen {
-			text = text[:maxErrorBodyLen] + "..."
+			text = truncateAtRuneBoundary(text, maxErrorBodyLen) + "..."
 		}
 		desc += ": " + text
 	}
 
 	return secretsmanagererrors.Error{Err: sentinel, Desc: desc}
+}
+
+// truncateAtRuneBoundary cuts text to at most limit bytes without splitting a UTF-8 rune.
+func truncateAtRuneBoundary(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 // newHTTPClient returns a reference to an initialized and configured HTTP client.
