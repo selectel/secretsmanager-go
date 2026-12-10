@@ -49,8 +49,9 @@ type SecretVersions struct {
 
 // UserSecret — an entity created by the user to save it in the Secret Manager
 // POST /{key} and PUT /{key}.
+// Value is a plain value: Create encodes it to base64 itself. Update ignores Value.
 type UserSecret struct {
 	Key         string `json:"-"`
 	Description string `json:"description,omitempty"`
-	Value       string `json:"value"` // The value of the secret in base64.
+	Value       string `json:"value"` // The plain value of the secret, the SDK encodes it to base64.
 }
