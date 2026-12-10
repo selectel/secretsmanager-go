@@ -27,11 +27,8 @@ func New(url string, client *httpclient.HTTPClient) *Service {
 }
 
 func (s Service) Delete(ctx context.Context, id string) error {
-	if len(id) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
@@ -51,11 +48,8 @@ func (s Service) Delete(ctx context.Context, id string) error {
 }
 
 func (s Service) Get(ctx context.Context, id string) (Certificate, error) {
-	if len(id) == 0 {
-		return Certificate{}, secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return Certificate{}, err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
@@ -83,11 +77,8 @@ func (s Service) Get(ctx context.Context, id string) (Certificate, error) {
 }
 
 func (s Service) UpdateVersion(ctx context.Context, id string, pem UpdateCertificateVersionRequest) error {
-	if len(id) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return err
 	}
 
 	err := validatePEM(pem.Pem)
@@ -121,11 +112,8 @@ func (s Service) UpdateVersion(ctx context.Context, id string, pem UpdateCertifi
 }
 
 func (s Service) UpdateName(ctx context.Context, id, name string) error {
-	if len(id) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return err
 	}
 
 	if len(name) == 0 {
@@ -166,11 +154,8 @@ func (s Service) UpdateName(ctx context.Context, id, name string) error {
 }
 
 func (s Service) GetPublicCerts(ctx context.Context, id string) (string, error) {
-	if len(id) == 0 {
-		return "", secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return "", err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "ca_chain")
@@ -190,11 +175,8 @@ func (s Service) GetPublicCerts(ctx context.Context, id string) (string, error) 
 }
 
 func (s Service) RemoveConsumers(ctx context.Context, id string, consumers RemoveConsumersRequest) error {
-	if len(id) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "consumers")
@@ -224,11 +206,8 @@ func (s Service) RemoveConsumers(ctx context.Context, id string, consumers Remov
 }
 
 func (s Service) AddConsumers(ctx context.Context, id string, consumers AddConsumersRequest) error {
-	if len(id) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "consumers")
@@ -258,11 +237,8 @@ func (s Service) AddConsumers(ctx context.Context, id string, consumers AddConsu
 }
 
 func (s Service) GetPKCS12Bundle(ctx context.Context, id string) ([]byte, error) {
-	if len(id) == 0 {
-		return []byte{}, secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return []byte{}, err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "p12")
@@ -282,11 +258,8 @@ func (s Service) GetPKCS12Bundle(ctx context.Context, id string) ([]byte, error)
 }
 
 func (s Service) GetPrivateKey(ctx context.Context, id string) (string, error) {
-	if len(id) == 0 {
-		return "", secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return "", err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "private_key")
@@ -400,5 +373,23 @@ func validatePEM(pem Pem) error {
 		}
 	}
 
+	return nil
+}
+
+// validateID rejects IDs that cannot be sent as a single path segment:
+// url.JoinPath collapses "." and ".." even when they are the only content of an escaped segment.
+func validateID(id string) error {
+	switch id {
+	case "":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptyCertificateID,
+			Desc: "empty certificate id",
+		}
+	case ".", "..":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptyCertificateID,
+			Desc: `certificate id must not be "." or ".."`,
+		}
+	}
 	return nil
 }

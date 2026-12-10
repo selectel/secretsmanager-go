@@ -612,3 +612,95 @@ func TestIDIsEscapedInPath(t *testing.T) {
 		})
 	}
 }
+
+func TestDotSegmentIDsAreRejected(t *testing.T) {
+	ctx := context.Background()
+	pem := certs.UpdateCertificateVersionRequest{Pem: certs.Pem{Certificates: []string{"c"}, PrivateKey: "k"}}
+	calls := map[string]func(s *certs.Service, id string) error{
+		"Get": func(s *certs.Service, id string) error {
+			_, err := s.Get(ctx, id)
+			return err
+		},
+		"Delete":     func(s *certs.Service, id string) error { return s.Delete(ctx, id) },
+		"UpdateName": func(s *certs.Service, id string) error { return s.UpdateName(ctx, id, "name") },
+		"UpdateVersion": func(s *certs.Service, id string) error {
+			return s.UpdateVersion(ctx, id, pem)
+		},
+		"GetPublicCerts": func(s *certs.Service, id string) error {
+			_, err := s.GetPublicCerts(ctx, id)
+			return err
+		},
+		"GetPKCS12Bundle": func(s *certs.Service, id string) error {
+			_, err := s.GetPKCS12Bundle(ctx, id)
+			return err
+		},
+		"GetPrivateKey": func(s *certs.Service, id string) error {
+			_, err := s.GetPrivateKey(ctx, id)
+			return err
+		},
+		"AddConsumers": func(s *certs.Service, id string) error {
+			return s.AddConsumers(ctx, id, certs.AddConsumersRequest{})
+		},
+		"RemoveConsumers": func(s *certs.Service, id string) error {
+			return s.RemoveConsumers(ctx, id, certs.RemoveConsumersRequest{})
+		},
+		"UpdateConsumerMetadata": func(s *certs.Service, id string) error {
+			return s.UpdateConsumerMetadata(ctx, id, "type", "region", "consumer", nil)
+		},
+	}
+	for name, call := range versionCalls(ctx, pem) {
+		calls[name] = call
+	}
+
+	for name, call := range calls {
+		for _, id := range []string{".", ".."} {
+			t.Run(name+"/"+id, func(t *testing.T) {
+				requests := 0
+				svc := versionService(t, func(w http.ResponseWriter, _ *http.Request) {
+					requests++
+					_, _ = w.Write([]byte("{}"))
+				})
+
+				err := call(svc, id)
+
+				require.ErrorIs(t, err, secretsmanagererrors.ErrEmptyCertificateID)
+				require.Zero(t, requests)
+			})
+		}
+	}
+}
+
+func versionCalls(
+	ctx context.Context, pem certs.UpdateCertificateVersionRequest,
+) map[string]func(s *certs.Service, id string) error {
+	return map[string]func(s *certs.Service, id string) error{
+		"CreateVersion": func(s *certs.Service, id string) error {
+			_, err := s.CreateVersion(ctx, id, pem, false)
+			return err
+		},
+		"ActivateVersion": func(s *certs.Service, id string) error {
+			_, err := s.ActivateVersion(ctx, id, 1)
+			return err
+		},
+		"GetVersion": func(s *certs.Service, id string) error {
+			_, err := s.GetVersion(ctx, id, 1)
+			return err
+		},
+		"ListVersions": func(s *certs.Service, id string) error {
+			_, err := s.ListVersions(ctx, id)
+			return err
+		},
+		"GetVersionPrivateKey": func(s *certs.Service, id string) error {
+			_, err := s.GetVersionPrivateKey(ctx, id, 1)
+			return err
+		},
+		"GetVersionPublicCerts": func(s *certs.Service, id string) error {
+			_, err := s.GetVersionPublicCerts(ctx, id, 1)
+			return err
+		},
+		"GetVersionPKCS12Bundle": func(s *certs.Service, id string) error {
+			_, err := s.GetVersionPKCS12Bundle(ctx, id, 1)
+			return err
+		},
+	}
+}

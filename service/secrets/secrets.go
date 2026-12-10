@@ -65,11 +65,8 @@ func (s Service) List(ctx context.Context) (Secrets, error) {
 }
 
 func (s Service) Delete(ctx context.Context, key string) error {
-	if len(key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(key); err != nil {
+		return err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
@@ -88,11 +85,8 @@ func (s Service) Delete(ctx context.Context, key string) error {
 }
 
 func (s Service) Get(ctx context.Context, key string) (Secret, error) {
-	if len(key) == 0 {
-		return Secret{}, secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(key); err != nil {
+		return Secret{}, err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
@@ -125,11 +119,8 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 // The API does not update the value of a secret, so usc.Value is ignored;
 // use CreateVersion to change the value.
 func (s Service) Update(ctx context.Context, usc UserSecret) error {
-	if len(usc.Key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(usc.Key); err != nil {
+		return err
 	}
 
 	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
@@ -161,11 +152,8 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 }
 
 func (s Service) Create(ctx context.Context, usc UserSecret) error {
-	if len(usc.Key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(usc.Key); err != nil {
+		return err
 	}
 
 	if len(usc.Value) == 0 {
@@ -198,5 +186,23 @@ func (s Service) Create(ctx context.Context, usc UserSecret) error {
 		return err //nolint:wrapcheck // DoRequest already wraps the error.
 	}
 
+	return nil
+}
+
+// validateKey rejects keys that cannot be sent as a single path segment:
+// url.JoinPath collapses "." and ".." even when they are the only content of an escaped segment.
+func validateKey(key string) error {
+	switch key {
+	case "":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptySecretName,
+			Desc: "field name in secret is empty",
+		}
+	case ".", "..":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptySecretName,
+			Desc: `secret name must not be "." or ".."`,
+		}
+	}
 	return nil
 }

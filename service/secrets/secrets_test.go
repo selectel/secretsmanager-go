@@ -389,3 +389,53 @@ func TestUpdateSendsOnlyDescription(t *testing.T) {
 		})
 	}
 }
+
+func TestDotSegmentKeysAreRejected(t *testing.T) {
+	ctx := context.Background()
+	calls := map[string]func(s *secrets.Service, key string) error{
+		"Get": func(s *secrets.Service, key string) error {
+			_, err := s.Get(ctx, key)
+			return err
+		},
+		"Delete": func(s *secrets.Service, key string) error {
+			return s.Delete(ctx, key)
+		},
+		"Update": func(s *secrets.Service, key string) error {
+			return s.Update(ctx, secrets.UserSecret{Key: key, Description: "d"})
+		},
+		"Create": func(s *secrets.Service, key string) error {
+			return s.Create(ctx, secrets.UserSecret{Key: key, Value: "v"})
+		},
+		"CreateVersion": func(s *secrets.Service, key string) error {
+			_, err := s.CreateVersion(ctx, key, "v", false)
+			return err
+		},
+		"ActivateVersion": func(s *secrets.Service, key string) error {
+			_, err := s.ActivateVersion(ctx, key, 1)
+			return err
+		},
+		"GetVersion": func(s *secrets.Service, key string) error {
+			_, err := s.GetVersion(ctx, key, 1)
+			return err
+		},
+		"ListVersions": func(s *secrets.Service, key string) error {
+			_, err := s.ListVersions(ctx, key)
+			return err
+		},
+	}
+
+	for callName, call := range calls {
+		for _, key := range []string{".", ".."} {
+			t.Run(callName+"/"+key, func(t *testing.T) {
+				var reqs []*http.Request
+				var bodies []string
+				svc := newRecordingService(t, &reqs, &bodies)
+
+				err := call(svc, key)
+
+				require.ErrorIs(t, err, secretsmanagererrors.ErrEmptySecretName)
+				require.Empty(t, reqs)
+			})
+		}
+	}
+}

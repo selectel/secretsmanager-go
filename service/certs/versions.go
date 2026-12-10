@@ -99,11 +99,8 @@ func (s Service) versionEndpoint(id string, version uint64, suffix ...string) (s
 }
 
 func (s Service) certificateEndpoint(id string, suffix ...string) (string, error) {
-	if id == "" {
-		return "", secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptyCertificateID,
-			Desc: "empty certificate id",
-		}
+	if err := validateID(id); err != nil {
+		return "", err
 	}
 	parts := append([]string{apiVersion, "cert", url.PathEscape(id)}, suffix...)
 	endpoint, err := url.JoinPath(s.apiURLUserCertificates, parts...)
