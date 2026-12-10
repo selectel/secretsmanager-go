@@ -2,6 +2,7 @@ package secrets_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -325,17 +326,16 @@ func TestKeyIsEscapedInPath(t *testing.T) {
 		call       func(s *secrets.Service, key string) error
 	}{
 		"Get": {http.MethodGet, func(s *secrets.Service, key string) error {
-			_, err := s.Get(context.Background(), key)
-			return err
+			return forwardErr2(s.Get(context.Background(), key))
 		}},
 		"Delete": {http.MethodDelete, func(s *secrets.Service, key string) error {
-			return s.Delete(context.Background(), key)
+			return forwardErr(s.Delete(context.Background(), key))
 		}},
 		"Update": {http.MethodPut, func(s *secrets.Service, key string) error {
-			return s.Update(context.Background(), secrets.UserSecret{Key: key, Description: "d"})
+			return forwardErr(s.Update(context.Background(), secrets.UserSecret{Key: key, Description: "d"}))
 		}},
 		"Create": {http.MethodPost, func(s *secrets.Service, key string) error {
-			return s.Create(context.Background(), secrets.UserSecret{Key: key, Value: "v"})
+			return forwardErr(s.Create(context.Background(), secrets.UserSecret{Key: key, Value: "v"}))
 		}},
 	}
 
@@ -394,33 +394,28 @@ func TestDotSegmentKeysAreRejected(t *testing.T) {
 	ctx := context.Background()
 	calls := map[string]func(s *secrets.Service, key string) error{
 		"Get": func(s *secrets.Service, key string) error {
-			_, err := s.Get(ctx, key)
-			return err
+			return forwardErr2(s.Get(ctx, key))
 		},
 		"Delete": func(s *secrets.Service, key string) error {
-			return s.Delete(ctx, key)
+			return forwardErr(s.Delete(ctx, key))
 		},
 		"Update": func(s *secrets.Service, key string) error {
-			return s.Update(ctx, secrets.UserSecret{Key: key, Description: "d"})
+			return forwardErr(s.Update(ctx, secrets.UserSecret{Key: key, Description: "d"}))
 		},
 		"Create": func(s *secrets.Service, key string) error {
-			return s.Create(ctx, secrets.UserSecret{Key: key, Value: "v"})
+			return forwardErr(s.Create(ctx, secrets.UserSecret{Key: key, Value: "v"}))
 		},
 		"CreateVersion": func(s *secrets.Service, key string) error {
-			_, err := s.CreateVersion(ctx, key, "v", false)
-			return err
+			return forwardErr2(s.CreateVersion(ctx, key, "v", false))
 		},
 		"ActivateVersion": func(s *secrets.Service, key string) error {
-			_, err := s.ActivateVersion(ctx, key, 1)
-			return err
+			return forwardErr2(s.ActivateVersion(ctx, key, 1))
 		},
 		"GetVersion": func(s *secrets.Service, key string) error {
-			_, err := s.GetVersion(ctx, key, 1)
-			return err
+			return forwardErr2(s.GetVersion(ctx, key, 1))
 		},
 		"ListVersions": func(s *secrets.Service, key string) error {
-			_, err := s.ListVersions(ctx, key)
-			return err
+			return forwardErr2(s.ListVersions(ctx, key))
 		},
 	}
 
@@ -438,4 +433,17 @@ func TestDotSegmentKeysAreRejected(t *testing.T) {
 			})
 		}
 	}
+}
+
+// forwardErr returns the error of a call under test so that errors.Is and errors.As still work on it.
+func forwardErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("call under test: %w", err)
+}
+
+// forwardErr2 is forwardErr for calls that also return a value.
+func forwardErr2[T any](_ T, err error) error {
+	return forwardErr(err)
 }

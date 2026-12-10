@@ -3,6 +3,7 @@ package certs_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,6 +22,9 @@ import (
 const (
 	testDummyEndpoint = "http://example.com/"
 	testDummyID       = "dummy-cert"
+
+	certPath        = "/certificate-manager/v1/cert/"
+	consumersSuffix = "/consumers"
 )
 
 const testDummyPEMCert = `
@@ -438,7 +442,7 @@ func (suite *CertsSuite) TestRemoveConsumer() {
 	}
 
 	gock.New(testDummyEndpoint).
-		Delete("cert/" + testDummyID + "/consumers").
+		Delete("cert/" + testDummyID + consumersSuffix).
 		Reply(http.StatusOK)
 
 	for name, test := range tests {
@@ -542,52 +546,48 @@ func TestIDIsEscapedInPath(t *testing.T) {
 		expPath    string
 		call       func(s *certs.Service) error
 	}{
-		"Get": {http.MethodGet, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
-			_, err := s.Get(context.Background(), id)
-			return err
+		"Get": {http.MethodGet, certPath + expID, func(s *certs.Service) error {
+			return forwardErr2(s.Get(context.Background(), id))
 		}},
-		"Delete": {http.MethodDelete, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
-			return s.Delete(context.Background(), id)
+		"Delete": {http.MethodDelete, certPath + expID, func(s *certs.Service) error {
+			return forwardErr(s.Delete(context.Background(), id))
 		}},
-		"UpdateName": {http.MethodPut, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
-			return s.UpdateName(context.Background(), id, "name")
+		"UpdateName": {http.MethodPut, certPath + expID, func(s *certs.Service) error {
+			return forwardErr(s.UpdateName(context.Background(), id, "name"))
 		}},
-		"UpdateVersion": {http.MethodPost, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
-			return s.UpdateVersion(context.Background(), id, certs.UpdateCertificateVersionRequest{
+		"UpdateVersion": {http.MethodPost, certPath + expID, func(s *certs.Service) error {
+			return forwardErr(s.UpdateVersion(context.Background(), id, certs.UpdateCertificateVersionRequest{
 				Pem: certs.Pem{Certificates: []string{"c"}, PrivateKey: "k"},
-			})
+			}))
 		}},
 		"GetPublicCerts": {
-			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/ca_chain",
+			http.MethodGet, certPath + expID + "/ca_chain",
 			func(s *certs.Service) error {
-				_, err := s.GetPublicCerts(context.Background(), id)
-				return err
+				return forwardErr2(s.GetPublicCerts(context.Background(), id))
 			},
 		},
 		"GetPKCS12Bundle": {
-			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/p12",
+			http.MethodGet, certPath + expID + "/p12",
 			func(s *certs.Service) error {
-				_, err := s.GetPKCS12Bundle(context.Background(), id)
-				return err
+				return forwardErr2(s.GetPKCS12Bundle(context.Background(), id))
 			},
 		},
 		"GetPrivateKey": {
-			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/private_key",
+			http.MethodGet, certPath + expID + "/private_key",
 			func(s *certs.Service) error {
-				_, err := s.GetPrivateKey(context.Background(), id)
-				return err
+				return forwardErr2(s.GetPrivateKey(context.Background(), id))
 			},
 		},
 		"AddConsumers": {
-			http.MethodPut, "/certificate-manager/v1/cert/" + expID + "/consumers",
+			http.MethodPut, certPath + expID + consumersSuffix,
 			func(s *certs.Service) error {
-				return s.AddConsumers(context.Background(), id, certs.AddConsumersRequest{})
+				return forwardErr(s.AddConsumers(context.Background(), id, certs.AddConsumersRequest{}))
 			},
 		},
 		"RemoveConsumers": {
-			http.MethodDelete, "/certificate-manager/v1/cert/" + expID + "/consumers",
+			http.MethodDelete, certPath + expID + consumersSuffix,
 			func(s *certs.Service) error {
-				return s.RemoveConsumers(context.Background(), id, certs.RemoveConsumersRequest{})
+				return forwardErr(s.RemoveConsumers(context.Background(), id, certs.RemoveConsumersRequest{}))
 			},
 		},
 	}
@@ -618,34 +618,30 @@ func TestDotSegmentIDsAreRejected(t *testing.T) {
 	pem := certs.UpdateCertificateVersionRequest{Pem: certs.Pem{Certificates: []string{"c"}, PrivateKey: "k"}}
 	calls := map[string]func(s *certs.Service, id string) error{
 		"Get": func(s *certs.Service, id string) error {
-			_, err := s.Get(ctx, id)
-			return err
+			return forwardErr2(s.Get(ctx, id))
 		},
-		"Delete":     func(s *certs.Service, id string) error { return s.Delete(ctx, id) },
-		"UpdateName": func(s *certs.Service, id string) error { return s.UpdateName(ctx, id, "name") },
+		"Delete":     func(s *certs.Service, id string) error { return forwardErr(s.Delete(ctx, id)) },
+		"UpdateName": func(s *certs.Service, id string) error { return forwardErr(s.UpdateName(ctx, id, "name")) },
 		"UpdateVersion": func(s *certs.Service, id string) error {
-			return s.UpdateVersion(ctx, id, pem)
+			return forwardErr(s.UpdateVersion(ctx, id, pem))
 		},
 		"GetPublicCerts": func(s *certs.Service, id string) error {
-			_, err := s.GetPublicCerts(ctx, id)
-			return err
+			return forwardErr2(s.GetPublicCerts(ctx, id))
 		},
 		"GetPKCS12Bundle": func(s *certs.Service, id string) error {
-			_, err := s.GetPKCS12Bundle(ctx, id)
-			return err
+			return forwardErr2(s.GetPKCS12Bundle(ctx, id))
 		},
 		"GetPrivateKey": func(s *certs.Service, id string) error {
-			_, err := s.GetPrivateKey(ctx, id)
-			return err
+			return forwardErr2(s.GetPrivateKey(ctx, id))
 		},
 		"AddConsumers": func(s *certs.Service, id string) error {
-			return s.AddConsumers(ctx, id, certs.AddConsumersRequest{})
+			return forwardErr(s.AddConsumers(ctx, id, certs.AddConsumersRequest{}))
 		},
 		"RemoveConsumers": func(s *certs.Service, id string) error {
-			return s.RemoveConsumers(ctx, id, certs.RemoveConsumersRequest{})
+			return forwardErr(s.RemoveConsumers(ctx, id, certs.RemoveConsumersRequest{}))
 		},
 		"UpdateConsumerMetadata": func(s *certs.Service, id string) error {
-			return s.UpdateConsumerMetadata(ctx, id, "type", "region", "consumer", nil)
+			return forwardErr(s.UpdateConsumerMetadata(ctx, id, "type", "region", "consumer", nil))
 		},
 	}
 	for name, call := range versionCalls(ctx, pem) {
@@ -675,32 +671,38 @@ func versionCalls(
 ) map[string]func(s *certs.Service, id string) error {
 	return map[string]func(s *certs.Service, id string) error{
 		"CreateVersion": func(s *certs.Service, id string) error {
-			_, err := s.CreateVersion(ctx, id, pem, false)
-			return err
+			return forwardErr2(s.CreateVersion(ctx, id, pem, false))
 		},
 		"ActivateVersion": func(s *certs.Service, id string) error {
-			_, err := s.ActivateVersion(ctx, id, 1)
-			return err
+			return forwardErr2(s.ActivateVersion(ctx, id, 1))
 		},
 		"GetVersion": func(s *certs.Service, id string) error {
-			_, err := s.GetVersion(ctx, id, 1)
-			return err
+			return forwardErr2(s.GetVersion(ctx, id, 1))
 		},
 		"ListVersions": func(s *certs.Service, id string) error {
-			_, err := s.ListVersions(ctx, id)
-			return err
+			return forwardErr2(s.ListVersions(ctx, id))
 		},
 		"GetVersionPrivateKey": func(s *certs.Service, id string) error {
-			_, err := s.GetVersionPrivateKey(ctx, id, 1)
-			return err
+			return forwardErr2(s.GetVersionPrivateKey(ctx, id, 1))
 		},
 		"GetVersionPublicCerts": func(s *certs.Service, id string) error {
-			_, err := s.GetVersionPublicCerts(ctx, id, 1)
-			return err
+			return forwardErr2(s.GetVersionPublicCerts(ctx, id, 1))
 		},
 		"GetVersionPKCS12Bundle": func(s *certs.Service, id string) error {
-			_, err := s.GetVersionPKCS12Bundle(ctx, id, 1)
-			return err
+			return forwardErr2(s.GetVersionPKCS12Bundle(ctx, id, 1))
 		},
 	}
+}
+
+// forwardErr returns the error of a call under test so that errors.Is and errors.As still work on it.
+func forwardErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("call under test: %w", err)
+}
+
+// forwardErr2 is forwardErr for calls that also return a value.
+func forwardErr2[T any](_ T, err error) error {
+	return forwardErr(err)
 }

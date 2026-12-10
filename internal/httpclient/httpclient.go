@@ -142,24 +142,21 @@ func hasBackendError(resp *http.Response) error {
 // statusCodeError classifies a response by its HTTP status code
 // and keeps the (truncated) raw body in the description.
 func statusCodeError(statusCode int, body []byte) error {
-	var sentinel error
-	switch {
-	case statusCode == http.StatusBadRequest:
-		sentinel = secretsmanagererrors.ErrBadRequestStatusText
-	case statusCode == http.StatusForbidden:
-		sentinel = secretsmanagererrors.ErrForbiddenStatusText
-	case statusCode == http.StatusNotFound:
-		sentinel = secretsmanagererrors.ErrNotFoundStatusText
-	case statusCode == http.StatusMethodNotAllowed:
-		sentinel = secretsmanagererrors.ErrMethodNotAllowed
-	case statusCode == http.StatusConflict:
-		sentinel = secretsmanagererrors.ErrConflictStatusText
-	case statusCode == http.StatusTooManyRequests:
-		sentinel = secretsmanagererrors.ErrTooManyRequestsText
-	case statusCode >= http.StatusInternalServerError:
-		sentinel = secretsmanagererrors.ErrInternalErrorStatusText
-	default:
+	sentinels := map[int]error{
+		http.StatusBadRequest:       secretsmanagererrors.ErrBadRequestStatusText,
+		http.StatusForbidden:        secretsmanagererrors.ErrForbiddenStatusText,
+		http.StatusNotFound:         secretsmanagererrors.ErrNotFoundStatusText,
+		http.StatusMethodNotAllowed: secretsmanagererrors.ErrMethodNotAllowed,
+		http.StatusConflict:         secretsmanagererrors.ErrConflictStatusText,
+		http.StatusTooManyRequests:  secretsmanagererrors.ErrTooManyRequestsText,
+	}
+
+	sentinel, ok := sentinels[statusCode]
+	if !ok {
 		sentinel = secretsmanagererrors.ErrUnknown
+		if statusCode >= http.StatusInternalServerError {
+			sentinel = secretsmanagererrors.ErrInternalErrorStatusText
+		}
 	}
 
 	desc := fmt.Sprintf("HTTP status %d", statusCode)

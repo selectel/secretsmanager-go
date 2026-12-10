@@ -2,6 +2,7 @@ package httpclient_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -139,7 +140,10 @@ func doBackendRequest(t *testing.T, test backendErrorTest) error {
 	cl := httpclient.New(a, srv.Client())
 
 	_, err = cl.DoRequest(context.Background(), http.MethodGet, srv.URL, nil)
-	return err
+	if err != nil {
+		return fmt.Errorf("do request: %w", err)
+	}
+	return nil
 }
 
 func TestDoRequestBackendError(t *testing.T) {
