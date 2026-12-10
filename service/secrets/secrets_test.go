@@ -355,3 +355,37 @@ func TestKeyIsEscapedInPath(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateSendsOnlyDescription(t *testing.T) {
+	tests := map[string]struct {
+		usc     secrets.UserSecret
+		expBody string
+	}{
+		"Description": {
+			secrets.UserSecret{Key: testDummyKey, Description: "new description"},
+			`{"description":"new description"}`,
+		},
+		"Value is ignored": {
+			secrets.UserSecret{Key: testDummyKey, Description: "new description", Value: "dmFsdWU="},
+			`{"description":"new description"}`,
+		},
+		"Empty description": {
+			secrets.UserSecret{Key: testDummyKey},
+			`{"description":""}`,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			var reqs []*http.Request
+			var bodies []string
+			svc := newRecordingService(t, &reqs, &bodies)
+
+			err := svc.Update(context.Background(), test.usc)
+
+			require.NoError(t, err)
+			require.Len(t, bodies, 1)
+			require.JSONEq(t, test.expBody, bodies[0])
+		})
+	}
+}

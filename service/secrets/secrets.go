@@ -120,6 +120,9 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 	return sc, nil
 }
 
+// Update changes the description of the secret with the given Key.
+// The API does not update the value of a secret, so usc.Value is ignored;
+// use CreateVersion to add a new value.
 func (s Service) Update(ctx context.Context, usc UserSecret) error {
 	if len(usc.Key) == 0 {
 		return secretsmanagererrors.Error{
@@ -136,7 +139,9 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 		}
 	}
 
-	marshalled, err := json.Marshal(usc)
+	marshalled, err := json.Marshal(struct {
+		Description string `json:"description"`
+	}{Description: usc.Description})
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotMarshalSecretBody,
