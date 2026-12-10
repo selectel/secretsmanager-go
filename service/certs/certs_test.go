@@ -552,6 +552,11 @@ func TestIDIsEscapedInPath(t *testing.T) {
 		"UpdateName": {http.MethodPut, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
 			return s.UpdateName(context.Background(), id, "name")
 		}},
+		"UpdateVersion": {http.MethodPost, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
+			return s.UpdateVersion(context.Background(), id, certs.UpdateCertificateVersionRequest{
+				Pem: certs.Pem{Certificates: []string{"c"}, PrivateKey: "k"},
+			})
+		}},
 		"GetPublicCerts": {
 			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/ca_chain",
 			func(s *certs.Service) error {

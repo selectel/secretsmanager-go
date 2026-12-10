@@ -95,7 +95,7 @@ func (s Service) UpdateVersion(ctx context.Context, id string, pem UpdateCertifi
 		return err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id)
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
