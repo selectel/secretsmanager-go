@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
@@ -21,6 +22,9 @@ const (
 
 	// userAgent contains a basic User-Agent that will be used in all requests.
 	userAgent = appName + "/" + appVersion
+
+	// maxErrorBodyLen limits the part of a non-API error body that is put into an error description.
+	maxErrorBodyLen = 512
 )
 
 const ( // defaultHTTPTimeout represents the default timeout (in seconds) for HTTP requests.
@@ -116,11 +120,10 @@ func hasBackendError(resp *http.Response) error {
 
 		var er secretsmanagererrors.ErrResponse
 		err = json.Unmarshal(errBodyText, &er)
-		if err != nil {
-			return secretsmanagererrors.Error{
-				Err:  secretsmanagererrors.ErrInternalAppError,
-				Desc: err.Error(),
-			}
+		if err != nil || er.StatusText == "" {
+			// The body is not an error of the Secrets Manager API,
+			// e.g. a plain text response of a gateway or a router.
+			return statusCodeError(resp.StatusCode, errBodyText)
 		}
 
 		if e := secretsmanagererrors.GetError(er.StatusText); e != nil {
@@ -129,10 +132,44 @@ func hasBackendError(resp *http.Response) error {
 
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrUnknown,
-			Desc: fmt.Sprintf("%s -- %s", er.StatusText, er.StatusText),
+			Desc: fmt.Sprintf("%s -- %s", er.StatusText, er.ErrorText),
 		}
 	}
 	return nil
+}
+
+// statusCodeError classifies a response by its HTTP status code
+// and keeps the (truncated) raw body in the description.
+func statusCodeError(statusCode int, body []byte) error {
+	var sentinel error
+	switch {
+	case statusCode == http.StatusBadRequest:
+		sentinel = secretsmanagererrors.ErrBadRequestStatusText
+	case statusCode == http.StatusForbidden:
+		sentinel = secretsmanagererrors.ErrForbiddenStatusText
+	case statusCode == http.StatusNotFound:
+		sentinel = secretsmanagererrors.ErrNotFoundStatusText
+	case statusCode == http.StatusMethodNotAllowed:
+		sentinel = secretsmanagererrors.ErrMethodNotAllowed
+	case statusCode == http.StatusConflict:
+		sentinel = secretsmanagererrors.ErrConflictStatusText
+	case statusCode == http.StatusTooManyRequests:
+		sentinel = secretsmanagererrors.ErrTooManyRequestsText
+	case statusCode >= http.StatusInternalServerError:
+		sentinel = secretsmanagererrors.ErrInternalErrorStatusText
+	default:
+		sentinel = secretsmanagererrors.ErrUnknown
+	}
+
+	desc := fmt.Sprintf("HTTP status %d", statusCode)
+	if text := strings.TrimSpace(string(body)); text != "" {
+		if len(text) > maxErrorBodyLen {
+			text = text[:maxErrorBodyLen] + "..."
+		}
+		desc += ": " + text
+	}
+
+	return secretsmanagererrors.Error{Err: sentinel, Desc: desc}
 }
 
 // newHTTPClient returns a reference to an initialized and configured HTTP client.
