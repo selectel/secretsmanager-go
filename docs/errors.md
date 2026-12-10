@@ -24,9 +24,9 @@ Below there's an example on how to handle these errors:
 > You can cast a returned error to `secretsmanagererrors.Error` with `errors.As` and get the specific info (description of an error, for example):
 > ```go
 >   if err != nil {
->       var smError *secretsmanagererrors.Error
+>       var smError secretsmanagererrors.Error
 >       if errors.As(err, &smError) {
->           log.Fatalf("SecretsManager Error! Description: %s", smError.Desc())
+>           log.Fatalf("SecretsManager Error! Description: %s", smError.Desc)
 >       }
 >       // ...
 >   }
