@@ -34,7 +34,7 @@ func (s Service) Delete(ctx context.Context, id string) error {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id)
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -58,7 +58,7 @@ func (s Service) Get(ctx context.Context, id string) (Certificate, error) {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id)
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
 	if err != nil {
 		return Certificate{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -135,7 +135,7 @@ func (s Service) UpdateName(ctx context.Context, id, name string) error {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id)
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -173,7 +173,7 @@ func (s Service) GetPublicCerts(ctx context.Context, id string) (string, error) 
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id, "ca_chain")
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "ca_chain")
 	if err != nil {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -197,7 +197,7 @@ func (s Service) RemoveConsumers(ctx context.Context, id string, consumers Remov
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id, "consumers")
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "consumers")
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -231,7 +231,7 @@ func (s Service) AddConsumers(ctx context.Context, id string, consumers AddConsu
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id, "consumers")
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "consumers")
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -265,7 +265,7 @@ func (s Service) GetPKCS12Bundle(ctx context.Context, id string) ([]byte, error)
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id, "p12")
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "p12")
 	if err != nil {
 		return []byte{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -289,7 +289,7 @@ func (s Service) GetPrivateKey(ctx context.Context, id string) (string, error) {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", id, "private_key")
+	endpoint, err := url.JoinPath(s.apiURLUserCertificates, apiVersion, "cert", url.PathEscape(id), "private_key")
 	if err != nil {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,

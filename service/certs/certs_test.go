@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/h2non/gock"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
@@ -529,4 +531,79 @@ func (suite *CertsSuite) TestGetPKCS12Bundle() {
 	got, err := suite.service.GetPKCS12Bundle(ctx, testDummyID)
 	suite.Require().ErrorIs(err, nil)
 	suite.Equal(testP12, got)
+}
+
+func TestIDIsEscapedInPath(t *testing.T) {
+	const id = "a/../b?c"
+	const expID = "a%2F..%2Fb%3Fc"
+
+	calls := map[string]struct {
+		httpMethod string
+		expPath    string
+		call       func(s *certs.Service) error
+	}{
+		"Get": {http.MethodGet, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
+			_, err := s.Get(context.Background(), id)
+			return err
+		}},
+		"Delete": {http.MethodDelete, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
+			return s.Delete(context.Background(), id)
+		}},
+		"UpdateName": {http.MethodPut, "/certificate-manager/v1/cert/" + expID, func(s *certs.Service) error {
+			return s.UpdateName(context.Background(), id, "name")
+		}},
+		"GetPublicCerts": {
+			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/ca_chain",
+			func(s *certs.Service) error {
+				_, err := s.GetPublicCerts(context.Background(), id)
+				return err
+			},
+		},
+		"GetPKCS12Bundle": {
+			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/p12",
+			func(s *certs.Service) error {
+				_, err := s.GetPKCS12Bundle(context.Background(), id)
+				return err
+			},
+		},
+		"GetPrivateKey": {
+			http.MethodGet, "/certificate-manager/v1/cert/" + expID + "/private_key",
+			func(s *certs.Service) error {
+				_, err := s.GetPrivateKey(context.Background(), id)
+				return err
+			},
+		},
+		"AddConsumers": {
+			http.MethodPut, "/certificate-manager/v1/cert/" + expID + "/consumers",
+			func(s *certs.Service) error {
+				return s.AddConsumers(context.Background(), id, certs.AddConsumersRequest{})
+			},
+		},
+		"RemoveConsumers": {
+			http.MethodDelete, "/certificate-manager/v1/cert/" + expID + "/consumers",
+			func(s *certs.Service) error {
+				return s.RemoveConsumers(context.Background(), id, certs.RemoveConsumersRequest{})
+			},
+		},
+	}
+
+	for name, test := range calls {
+		t.Run(name, func(t *testing.T) {
+			var gotMethod, gotPath string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotMethod, gotPath = r.Method, r.URL.EscapedPath()
+				_, _ = w.Write([]byte("{}"))
+			}))
+			t.Cleanup(srv.Close)
+
+			a, err := auth.NewKeystoneTokenAuth("dummy")
+			require.NoError(t, err)
+			svc := certs.New(srv.URL+"/certificate-manager/", httpclient.New(a, srv.Client()))
+
+			_ = test.call(svc)
+
+			require.Equal(t, test.httpMethod, gotMethod)
+			require.Equal(t, test.expPath, gotPath)
+		})
+	}
 }

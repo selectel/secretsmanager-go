@@ -72,7 +72,7 @@ func (s Service) Delete(ctx context.Context, key string) error {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrInternalAppError,
@@ -95,7 +95,7 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return Secret{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -128,7 +128,7 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 		}
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, usc.Key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -170,7 +170,7 @@ func (s Service) Create(ctx context.Context, usc UserSecret) error {
 	}
 	usc.Value = base64.StdEncoding.EncodeToString([]byte(usc.Value))
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, usc.Key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
