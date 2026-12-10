@@ -1,5 +1,11 @@
 package secrets
 
+import (
+	"encoding/base64"
+
+	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
+)
+
 // Secrets — entity received by the user when making a request
 // GET /.
 type Secrets struct {
@@ -30,6 +36,18 @@ type SecretVersion struct {
 	IsCurrent bool   `json:"is_current"`
 	Value     string `json:"value"` // The value of the secret in base64.
 	VersionID uint   `json:"version_id"`
+}
+
+// DecodedValue returns the secret value decoded from base64.
+func (v SecretVersion) DecodedValue() ([]byte, error) {
+	decoded, err := base64.StdEncoding.DecodeString(v.Value)
+	if err != nil {
+		return nil, secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrCannotUnmarshalBody,
+			Desc: "cannot decode secret value from base64: " + err.Error(),
+		}
+	}
+	return decoded, nil
 }
 
 // VersionMetadata describes a secret version without its value.

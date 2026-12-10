@@ -159,3 +159,49 @@ func TestSecretVersionErrors(t *testing.T) {
 	_, err = service.GetVersion(ctx, "key", 42)
 	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
 }
+
+func TestSecretVersionDecodedValue(t *testing.T) {
+	binary := []byte("a\x00b/пароль")
+
+	tests := map[string]struct {
+		value   string
+		want    []byte
+		wantErr bool
+	}{
+		"valid":                         {value: "dmFsdWU=", want: []byte("value")},
+		"binary":                        {value: base64.StdEncoding.EncodeToString(binary), want: binary},
+		"empty":                         {value: "", want: []byte{}},
+		"invalid base64":                {value: "not base64!", wantErr: true},
+		"url-safe alphabet is rejected": {value: "_-_-", wantErr: true},
+	}
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			version := secrets.SecretVersion{Value: test.value}
+			got, err := version.DecodedValue()
+			if test.wantErr {
+				require.ErrorIs(t, err, secretsmanagererrors.ErrCannotUnmarshalBody)
+				assert.Nil(t, got)
+				assert.Equal(t, test.value, version.Value)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.want, got)
+			assert.Equal(t, test.value, version.Value)
+		})
+	}
+}
+
+func TestGetVersionKeepsBase64Value(t *testing.T) {
+	service := versionService(t, func(w http.ResponseWriter, _ *http.Request) {
+		require.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+			"version_id": 3, "value": "dmFsdWU=", "is_current": true,
+			"created_at": "2026-11-13T10:00:00Z",
+		}))
+	})
+	version, err := service.GetVersion(context.Background(), "key", 3)
+	require.NoError(t, err)
+	assert.Equal(t, "dmFsdWU=", version.Value)
+	decoded, err := version.DecodedValue()
+	require.NoError(t, err)
+	assert.Equal(t, []byte("value"), decoded)
+}
