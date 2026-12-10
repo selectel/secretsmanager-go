@@ -121,8 +121,9 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 }
 
 // Update changes the description of the secret with the given Key.
+// An empty usc.Description clears the description of the secret.
 // The API does not update the value of a secret, so usc.Value is ignored;
-// use CreateVersion to add a new value.
+// use CreateVersion to change the value.
 func (s Service) Update(ctx context.Context, usc UserSecret) error {
 	if len(usc.Key) == 0 {
 		return secretsmanagererrors.Error{
