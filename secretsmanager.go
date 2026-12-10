@@ -120,5 +120,12 @@ func newAuth(authOpts *AuthOpts) (auth.Type, error) {
 		authType = ksta
 	}
 
+	if authType == nil {
+		return nil, secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrClientNoAuthOpts,
+			Desc: "no supported authentication option is set in AuthOpts",
+		}
+	}
+
 	return authType, nil
 }
