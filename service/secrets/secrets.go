@@ -66,14 +66,11 @@ func (s Service) List(ctx context.Context) (Secrets, error) {
 }
 
 func (s Service) Delete(ctx context.Context, key string) error {
-	if len(key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(key); err != nil {
+		return err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrInternalAppError,
@@ -89,14 +86,11 @@ func (s Service) Delete(ctx context.Context, key string) error {
 }
 
 func (s Service) Get(ctx context.Context, key string) (Secret, error) {
-	if len(key) == 0 {
-		return Secret{}, secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(key); err != nil {
+		return Secret{}, err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return Secret{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -121,15 +115,16 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 	return sc, nil
 }
 
+// Update changes the description of the secret with the given Key.
+// An empty usc.Description clears the description of the secret.
+// The API does not update the value of a secret, so usc.Value is ignored;
+// use CreateVersion to change the value.
 func (s Service) Update(ctx context.Context, usc UserSecret) error {
-	if len(usc.Key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(usc.Key); err != nil {
+		return err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, usc.Key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -137,7 +132,9 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 		}
 	}
 
-	marshalled, err := json.Marshal(usc)
+	marshalled, err := json.Marshal(struct {
+		Description string `json:"description"`
+	}{Description: usc.Description})
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotMarshalSecretBody,
@@ -156,11 +153,8 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 }
 
 func (s Service) Create(ctx context.Context, usc UserSecret) error {
-	if len(usc.Key) == 0 {
-		return secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(usc.Key); err != nil {
+		return err
 	}
 
 	if len(usc.Value) == 0 {
@@ -171,7 +165,7 @@ func (s Service) Create(ctx context.Context, usc UserSecret) error {
 	}
 	usc.Value = base64.StdEncoding.EncodeToString([]byte(usc.Value))
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, usc.Key)
+	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -193,5 +187,23 @@ func (s Service) Create(ctx context.Context, usc UserSecret) error {
 		return err //nolint:wrapcheck // DoRequest already wraps the error.
 	}
 
+	return nil
+}
+
+// validateKey rejects keys that cannot be sent as a single path segment:
+// url.JoinPath collapses "." and ".." even when they are the only content of an escaped segment.
+func validateKey(key string) error {
+	switch key {
+	case "":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptySecretName,
+			Desc: "field name in secret is empty",
+		}
+	case ".", "..":
+		return secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrEmptySecretName,
+			Desc: `secret name must not be "." or ".."`,
+		}
+	}
 	return nil
 }

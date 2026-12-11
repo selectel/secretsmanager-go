@@ -70,7 +70,7 @@ var (
 
 		ErrBadRequestStatusText.Error():    ErrBadRequestStatusText,
 		ErrInternalErrorStatusText.Error(): ErrInternalErrorStatusText,
-		ErrUnauthorizedStatusText.Error():  ErrInternalErrorStatusText,
+		ErrUnauthorizedStatusText.Error():  ErrUnauthorizedStatusText,
 		ErrForbiddenStatusText.Error():     ErrForbiddenStatusText,
 		ErrOverQuotasStatusText.Error():    ErrOverQuotasStatusText,
 		ErrNotFoundStatusText.Error():      ErrNotFoundStatusText,

@@ -80,11 +80,8 @@ func (s Service) versionEndpoint(key string, version uint64, suffix ...string) (
 }
 
 func (s Service) versionsEndpoint(key string, suffix ...string) (string, error) {
-	if key == "" {
-		return "", secretsmanagererrors.Error{
-			Err:  secretsmanagererrors.ErrEmptySecretName,
-			Desc: "field name in secret is empty",
-		}
+	if err := validateKey(key); err != nil {
+		return "", err
 	}
 	parts := append([]string{apiVersion, url.PathEscape(key), "versions"}, suffix...)
 	endpoint, err := url.JoinPath(s.apiURLSecrets, parts...)

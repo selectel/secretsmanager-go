@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
@@ -21,6 +23,9 @@ const (
 
 	// userAgent contains a basic User-Agent that will be used in all requests.
 	userAgent = appName + "/" + appVersion
+
+	// maxErrorBodyLen limits the part of a non-API error body that is put into an error description.
+	maxErrorBodyLen = 512
 )
 
 const ( // defaultHTTPTimeout represents the default timeout (in seconds) for HTTP requests.
@@ -116,11 +121,10 @@ func hasBackendError(resp *http.Response) error {
 
 		var er secretsmanagererrors.ErrResponse
 		err = json.Unmarshal(errBodyText, &er)
-		if err != nil {
-			return secretsmanagererrors.Error{
-				Err:  secretsmanagererrors.ErrInternalAppError,
-				Desc: err.Error(),
-			}
+		if err != nil || er.StatusText == "" {
+			// The body is not an error of the Secrets Manager API,
+			// e.g. a plain text response of a gateway or a router.
+			return statusCodeError(resp.StatusCode, errBodyText)
 		}
 
 		if e := secretsmanagererrors.GetError(er.StatusText); e != nil {
@@ -129,10 +133,52 @@ func hasBackendError(resp *http.Response) error {
 
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrUnknown,
-			Desc: fmt.Sprintf("%s -- %s", er.StatusText, er.StatusText),
+			Desc: fmt.Sprintf("%s -- %s", er.StatusText, er.ErrorText),
 		}
 	}
 	return nil
+}
+
+// statusCodeError classifies a response by its HTTP status code
+// and keeps the (truncated) raw body in the description.
+func statusCodeError(statusCode int, body []byte) error {
+	sentinels := map[int]error{
+		http.StatusBadRequest:       secretsmanagererrors.ErrBadRequestStatusText,
+		http.StatusForbidden:        secretsmanagererrors.ErrForbiddenStatusText,
+		http.StatusNotFound:         secretsmanagererrors.ErrNotFoundStatusText,
+		http.StatusMethodNotAllowed: secretsmanagererrors.ErrMethodNotAllowed,
+		http.StatusConflict:         secretsmanagererrors.ErrConflictStatusText,
+		http.StatusTooManyRequests:  secretsmanagererrors.ErrTooManyRequestsText,
+	}
+
+	sentinel, ok := sentinels[statusCode]
+	if !ok {
+		sentinel = secretsmanagererrors.ErrUnknown
+		if statusCode >= http.StatusInternalServerError {
+			sentinel = secretsmanagererrors.ErrInternalErrorStatusText
+		}
+	}
+
+	desc := fmt.Sprintf("HTTP status %d", statusCode)
+	if text := strings.TrimSpace(string(body)); text != "" {
+		if len(text) > maxErrorBodyLen {
+			text = truncateAtRuneBoundary(text, maxErrorBodyLen) + "..."
+		}
+		desc += ": " + text
+	}
+
+	return secretsmanagererrors.Error{Err: sentinel, Desc: desc}
+}
+
+// truncateAtRuneBoundary cuts text to at most limit bytes without splitting a UTF-8 rune.
+func truncateAtRuneBoundary(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
 }
 
 // newHTTPClient returns a reference to an initialized and configured HTTP client.
