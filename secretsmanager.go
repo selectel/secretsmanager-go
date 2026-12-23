@@ -85,7 +85,9 @@ func WithCustomHTTPClient(customHTTPClient *http.Client) ClientOption {
 
 // RetryPolicy tells how to repeat what failed with a transient error.
 type RetryPolicy struct {
-	// MaxRetries is the number of retries after the first attempt.
+	// MaxRetries is the number of retries after the first attempt, separately for the lookup
+	// of an address in the Keystone catalog and for the request itself,
+	// so one call may make up to MaxRetries retries for each.
 	MaxRetries int
 	// Interval is the pause before a retry.
 	Interval time.Duration

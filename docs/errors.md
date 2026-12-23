@@ -3,9 +3,7 @@ In generall, `secretsmanager-go` errors can be divided into two types:
 - Server Errors: returned by the Secret Manager Service itself
 - Client Errors: returned by the `secretsmanager-go` (this package)
 
-Any of these can be handled as a special type [secretsmanagererrors.Error](../secretsmanagererrors/secretsmanagererrors.go):
-
-Below there's an example on how to handle these errors:
+Any of these can be handled as a special type [secretsmanagererrors.Error](../secretsmanagererrors/secretsmanagererrors.go).
 
 ## Authentication and address errors
 
@@ -23,6 +21,8 @@ Other failures of a token request are reported with the same errors as failures 
 `secretsmanagererrors.Error` implements `Unwrap`, so `errors.As` also reaches the error it holds.
 
 ## Handling errors
+
+Below there's an example on how to handle these errors:
 
 > [!NOTE]
 > You can use `errors.Is` to identify the type > of an error:

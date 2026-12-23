@@ -73,6 +73,10 @@ secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interva
 - Certificate errors and TLS alerts sent by the server are not retried.
 - `POST` and `PATCH` API requests may apply a change twice, so they are repeated only when
   throttled (429).
+- A `DELETE` repeated after a lost response may return `ErrNotFoundStatusText`,
+  although the deletion succeeded.
+- The lookup of an address in the Keystone catalog and the request itself count their retries
+  separately, so one call may make up to `MaxRetries` retries for each.
 - The one repeat with a new token after a rejected one (401, `ServiceUser` only) does not depend
   on the policy, applies to any method and does not count towards `MaxRetries`.
 
