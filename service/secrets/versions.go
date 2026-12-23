@@ -22,7 +22,7 @@ func (s Service) CreateVersion(ctx context.Context, key, value string, activate 
 			Desc: "field value in secret is empty",
 		}
 	}
-	endpoint, err := s.versionsEndpoint(key)
+	endpoint, err := s.versionsEndpoint(ctx, key)
 	if err != nil {
 		return SecretVersion{}, err
 	}
@@ -37,7 +37,7 @@ func (s Service) CreateVersion(ctx context.Context, key, value string, activate 
 
 // ActivateVersion makes an existing secret version current.
 func (s Service) ActivateVersion(ctx context.Context, key string, version uint64) (VersionMetadata, error) {
-	endpoint, err := s.versionEndpoint(key, version, "activate")
+	endpoint, err := s.versionEndpoint(ctx, key, version, "activate")
 	if err != nil {
 		return VersionMetadata{}, err
 	}
@@ -48,7 +48,7 @@ func (s Service) ActivateVersion(ctx context.Context, key string, version uint64
 
 // GetVersion returns a specific secret version, with its value base64 encoded.
 func (s Service) GetVersion(ctx context.Context, key string, version uint64) (SecretVersion, error) {
-	endpoint, err := s.versionEndpoint(key, version)
+	endpoint, err := s.versionEndpoint(ctx, key, version)
 	if err != nil {
 		return SecretVersion{}, err
 	}
@@ -59,7 +59,7 @@ func (s Service) GetVersion(ctx context.Context, key string, version uint64) (Se
 
 // ListVersions returns secret metadata and metadata for all its versions.
 func (s Service) ListVersions(ctx context.Context, key string) (SecretVersions, error) {
-	endpoint, err := s.versionsEndpoint(key)
+	endpoint, err := s.versionsEndpoint(ctx, key)
 	if err != nil {
 		return SecretVersions{}, err
 	}
@@ -68,7 +68,9 @@ func (s Service) ListVersions(ctx context.Context, key string) (SecretVersions, 
 	return result, err
 }
 
-func (s Service) versionEndpoint(key string, version uint64, suffix ...string) (string, error) {
+func (s Service) versionEndpoint(
+	ctx context.Context, key string, version uint64, suffix ...string,
+) (string, error) {
 	if version == 0 {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrBadRequestStatusText,
@@ -76,15 +78,20 @@ func (s Service) versionEndpoint(key string, version uint64, suffix ...string) (
 		}
 	}
 	parts := append([]string{strconv.FormatUint(version, 10)}, suffix...)
-	return s.versionsEndpoint(key, parts...)
+	return s.versionsEndpoint(ctx, key, parts...)
 }
 
-func (s Service) versionsEndpoint(key string, suffix ...string) (string, error) {
+func (s Service) versionsEndpoint(ctx context.Context, key string, suffix ...string) (string, error) {
 	if err := validateKey(key); err != nil {
 		return "", err
 	}
 	parts := append([]string{apiVersion, url.PathEscape(key), "versions"}, suffix...)
-	endpoint, err := url.JoinPath(s.apiURLSecrets, parts...)
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, parts...)
 	if err != nil {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,

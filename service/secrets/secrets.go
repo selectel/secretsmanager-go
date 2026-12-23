@@ -12,7 +12,12 @@ import (
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 )
 
-const apiVersion = "v1"
+const (
+	apiVersion = "v1"
+
+	// serviceType of the API in the Keystone catalog.
+	serviceType = "secrets-manager"
+)
 
 // Service implements Secrets Manager part that is responsible for handling secrets operations.
 type Service struct {
@@ -27,9 +32,18 @@ func New(url string, client *httpclient.HTTPClient) *Service {
 	}
 }
 
+func (s Service) baseURL(ctx context.Context) (string, error) {
+	return s.httpClient.ServiceURL(ctx, s.apiURLSecrets, serviceType) //nolint:wrapcheck // already the SDK error.
+}
+
 func (s Service) List(ctx context.Context) (Secrets, error) {
 	// The API serves the list at "/v1/": without the trailing slash it answers 404.
-	rawEndpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion+"/")
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return Secrets{}, err
+	}
+
+	rawEndpoint, err := url.JoinPath(baseURL, apiVersion+"/")
 	if err != nil {
 		return Secrets{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -70,7 +84,12 @@ func (s Service) Delete(ctx context.Context, key string) error {
 		return err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrInternalAppError,
@@ -90,7 +109,12 @@ func (s Service) Get(ctx context.Context, key string) (Secret, error) {
 		return Secret{}, err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(key))
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return Secret{}, err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, apiVersion, url.PathEscape(key))
 	if err != nil {
 		return Secret{}, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -124,7 +148,12 @@ func (s Service) Update(ctx context.Context, usc UserSecret) error {
 		return err
 	}
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
@@ -165,7 +194,12 @@ func (s Service) Create(ctx context.Context, usc UserSecret) error {
 	}
 	usc.Value = base64.StdEncoding.EncodeToString([]byte(usc.Value))
 
-	endpoint, err := url.JoinPath(s.apiURLSecrets, apiVersion, url.PathEscape(usc.Key))
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, apiVersion, url.PathEscape(usc.Key))
 	if err != nil {
 		return secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,

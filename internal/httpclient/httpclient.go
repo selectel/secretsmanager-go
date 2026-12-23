@@ -50,6 +50,9 @@ const ( // defaultHTTPTimeout represents the default timeout (in seconds) for HT
 type HTTPClient struct {
 	*http.Client
 	Auth auth.Type
+	// URLsFromCatalog tells to look up in the Keystone catalog the URL of a service
+	// that has no URL of its own.
+	URLsFromCatalog bool
 }
 
 func New(auth auth.Type, httpClient *http.Client) *HTTPClient {
@@ -61,6 +64,14 @@ func New(auth auth.Type, httpClient *http.Client) *HTTPClient {
 		Client: httpClient,
 		Auth:   auth,
 	}
+}
+
+// ServiceURL returns the configured URL of a service or the one from the Keystone catalog.
+func (cl *HTTPClient) ServiceURL(ctx context.Context, configured, serviceType string) (string, error) {
+	if configured != "" || !cl.URLsFromCatalog {
+		return configured, nil
+	}
+	return cl.Auth.Endpoint(ctx, serviceType) //nolint:wrapcheck // Auth returns the SDK errors.
 }
 
 // DoRequest — is a helper method, to reduce repeated code.

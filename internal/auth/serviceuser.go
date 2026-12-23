@@ -43,7 +43,7 @@ func NewServiceUserAuth(creds Credentials, httpClient *http.Client) (Type, error
 		if value == "" {
 			return nil, secretsmanagererrors.Error{
 				Err:  secretsmanagererrors.ErrClientNoAuthOpts,
-				Desc: "auth URL, account ID, project ID, username and password of a service user are required",
+				Desc: "account ID, project ID, username and password of a service user are required",
 			}
 		}
 	}
