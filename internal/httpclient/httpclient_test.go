@@ -179,3 +179,24 @@ func TestDoRequestBackendErrorKeepsValidUTF8(t *testing.T) {
 		})
 	}
 }
+
+func TestDoRequestAuthError(t *testing.T) {
+	var apiCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			apiCalls++
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	a, err := auth.NewServiceUserAuth(auth.Credentials{
+		AuthURL: srv.URL, AccountID: "1", ProjectID: "2", Username: "3", Password: "4",
+	}, srv.Client())
+	require.NoError(t, err)
+
+	_, err = httpclient.New(a, srv.Client()).DoRequest(context.Background(), http.MethodGet, srv.URL, nil)
+
+	require.ErrorIs(t, err, secretsmanagererrors.ErrInvalidCredentials)
+	require.Zero(t, apiCalls)
+}

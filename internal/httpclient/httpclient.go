@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
+	"github.com/selectel/secretsmanager-go/internal/httpstatus"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 )
 
@@ -72,7 +73,12 @@ func (cl *HTTPClient) DoRequest(ctx context.Context, method, url string, body io
 		}
 	}
 
-	req.Header.Set("X-Auth-Token", cl.Auth.GetKeystoneToken())
+	token, err := cl.Auth.Token(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("X-Auth-Token", token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 
@@ -142,23 +148,6 @@ func hasBackendError(resp *http.Response) error {
 // statusCodeError classifies a response by its HTTP status code
 // and keeps the (truncated) raw body in the description.
 func statusCodeError(statusCode int, body []byte) error {
-	sentinels := map[int]error{
-		http.StatusBadRequest:       secretsmanagererrors.ErrBadRequestStatusText,
-		http.StatusForbidden:        secretsmanagererrors.ErrForbiddenStatusText,
-		http.StatusNotFound:         secretsmanagererrors.ErrNotFoundStatusText,
-		http.StatusMethodNotAllowed: secretsmanagererrors.ErrMethodNotAllowed,
-		http.StatusConflict:         secretsmanagererrors.ErrConflictStatusText,
-		http.StatusTooManyRequests:  secretsmanagererrors.ErrTooManyRequestsText,
-	}
-
-	sentinel, ok := sentinels[statusCode]
-	if !ok {
-		sentinel = secretsmanagererrors.ErrUnknown
-		if statusCode >= http.StatusInternalServerError {
-			sentinel = secretsmanagererrors.ErrInternalErrorStatusText
-		}
-	}
-
 	desc := fmt.Sprintf("HTTP status %d", statusCode)
 	if text := strings.TrimSpace(string(body)); text != "" {
 		if len(text) > maxErrorBodyLen {
@@ -167,7 +156,7 @@ func statusCodeError(statusCode int, body []byte) error {
 		desc += ": " + text
 	}
 
-	return secretsmanagererrors.Error{Err: sentinel, Desc: desc}
+	return secretsmanagererrors.Error{Err: httpstatus.Sentinel(statusCode), Desc: desc}
 }
 
 // truncateAtRuneBoundary cuts text to at most limit bytes without splitting a UTF-8 rune.
