@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -114,7 +115,7 @@ func TestServiceUserTokenRequest(t *testing.T) {
 
 func TestServiceUserRequiresAllCredentials(t *testing.T) {
 	full := auth.Credentials{AuthURL: "a", AccountID: "b", ProjectID: "c", Username: "d", Password: "e"}
-	for name, clear := range map[string]func(*auth.Credentials){
+	for name, reset := range map[string]func(*auth.Credentials){
 		"auth url": func(c *auth.Credentials) { c.AuthURL = "" },
 		"account":  func(c *auth.Credentials) { c.AccountID = "" },
 		"project":  func(c *auth.Credentials) { c.ProjectID = "" },
@@ -123,7 +124,7 @@ func TestServiceUserRequiresAllCredentials(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			creds := full
-			clear(&creds)
+			reset(&creds)
 
 			_, err := auth.NewServiceUserAuth(creds, nil)
 
@@ -297,6 +298,24 @@ func TestServiceUserMalformedResponse(t *testing.T) {
 			assert.NotContains(t, err.Error(), "leaked-token")
 		})
 	}
+}
+
+func TestServiceUserBrokenResponseBody(t *testing.T) {
+	ks := newFakeKeystone(t)
+	ks.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The connection is closed before the announced length is sent.
+		w.Header().Set("Content-Length", "1024")
+		w.Header().Set("X-Subject-Token", "leaked-token")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"token":{`))
+	})
+
+	_, err := newServiceUser(t, ks.credentials(), nil).Token(context.Background())
+
+	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
+	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	require.NotErrorIs(t, err, secretsmanagererrors.ErrCannotUnmarshalBody)
+	assert.NotContains(t, err.Error(), "leaked-token")
 }
 
 func TestServiceUserCertificateError(t *testing.T) {

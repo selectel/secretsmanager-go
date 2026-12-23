@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -208,9 +209,14 @@ func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 		return nil, statusError(resp.StatusCode)
 	}
 
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, requestError(err)
+	}
+
 	token := resp.Header.Get(subjectTokenHeader)
 	var parsed tokenResponse
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil ||
+	if err := json.Unmarshal(raw, &parsed); err != nil ||
 		token == "" || parsed.Token.ExpiresAt.IsZero() {
 		return nil, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotUnmarshalBody,
