@@ -61,6 +61,7 @@ func WithAuthOpts(authOpts *AuthOpts) ClientOption {
 
 // WithCustomURLSecrets sets the URL of the secrets API instead of the one
 // from the Keystone catalog (ServiceUser) or the default one (KeystoneToken).
+// With ServiceUser an empty URL is the same as no option: the catalog is used.
 func WithCustomURLSecrets(url string) ClientOption {
 	return func(c *Client) {
 		c.cfg.customURLSecrets = &url
@@ -69,6 +70,7 @@ func WithCustomURLSecrets(url string) ClientOption {
 
 // WithCustomURLCertificates sets the URL of the certificates API instead of the one
 // from the Keystone catalog (ServiceUser) or the default one (KeystoneToken).
+// With ServiceUser an empty URL is the same as no option: the catalog is used.
 func WithCustomURLCertificates(url string) ClientOption {
 	return func(c *Client) {
 		c.cfg.customURLCertificates = &url
@@ -90,8 +92,9 @@ type RetryPolicy struct {
 }
 
 // WithRetryPolicy makes the client repeat token and API requests that failed with a transient
-// error: throttling, a server error or a network error, except certificate errors. A POST or PATCH
-// API request is repeated only when it is throttled. There are no such retries without this option.
+// error: throttling, a server error or a network error, except certificate errors and any TLS alert
+// sent by the server. A POST or PATCH API request is repeated only when it is throttled. There are
+// no such retries without this option.
 func WithRetryPolicy(policy RetryPolicy) ClientOption {
 	return func(c *Client) {
 		c.cfg.retryPolicy = policy

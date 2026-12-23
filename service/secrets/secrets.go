@@ -37,12 +37,12 @@ func (s Service) baseURL(ctx context.Context) (string, error) {
 }
 
 func (s Service) List(ctx context.Context) (Secrets, error) {
-	// The API serves the list at "/v1/": without the trailing slash it answers 404.
 	baseURL, err := s.baseURL(ctx)
 	if err != nil {
 		return Secrets{}, err
 	}
 
+	// The API serves the list at "/v1/": without the trailing slash it answers 404.
 	rawEndpoint, err := url.JoinPath(baseURL, apiVersion+"/")
 	if err != nil {
 		return Secrets{}, secretsmanagererrors.Error{

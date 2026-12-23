@@ -86,7 +86,8 @@ func TokenVerdict(err error) Verdict {
 }
 
 // IsCertificateError reports whether a connection failed because of a certificate,
-// which does not change on the next attempt.
+// which does not change on the next attempt. It also reports true for any TLS alert
+// sent by the server, not only for an alert about a certificate.
 func IsCertificateError(err error) bool {
 	var (
 		verifyErr *tls.CertificateVerificationError
