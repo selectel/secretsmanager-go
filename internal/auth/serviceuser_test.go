@@ -71,10 +71,13 @@ func (k *fakeKeystone) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", n))
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
+	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(k.ttl).UTC().Format("2006-01-02T15:04:05.000000Z"),
 		"catalog":    k.catalog,
 	}})
+	if err != nil {
+		panic(err)
+	}
 }
 
 func (k *fakeKeystone) credentials() auth.Credentials {
@@ -214,7 +217,7 @@ func TestServiceUserIssueIsBounded(t *testing.T) {
 		if deadline, ok := r.Context().Deadline(); ok {
 			left = time.Until(deadline)
 		}
-		return http.DefaultTransport.RoundTrip(r)
+		return http.DefaultTransport.RoundTrip(r) //nolint:wrapcheck // Forward the transport error unchanged.
 	})}
 
 	_, err := newServiceUser(t, ks.credentials(), client).Token(context.Background())

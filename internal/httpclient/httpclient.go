@@ -128,7 +128,7 @@ func (cl *HTTPClient) attempt(ctx context.Context, call *apiCall) (retry.Verdict
 
 	token, err := cl.Auth.Token(ctx)
 	if err != nil {
-		return retry.TokenVerdict(err), err //nolint:wrapcheck // Auth returns the SDK errors.
+		return retry.TokenVerdict(err), err
 	}
 
 	res := cl.send(req, token)

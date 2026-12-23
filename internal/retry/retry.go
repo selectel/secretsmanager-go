@@ -50,21 +50,21 @@ func (p Policy) Do(ctx context.Context, attempt func() (Verdict, error)) error {
 			return err
 		}
 		retries++
-		if ctxErr := pause(ctx, p.Interval); ctxErr != nil {
+		pause(ctx, p.Interval)
+		if ctxErr := ctx.Err(); ctxErr != nil {
 			return fmt.Errorf("%w: last error: %w", ctxErr, err)
 		}
 	}
 }
 
-// pause waits for the interval or until ctx is done, and returns the error of ctx.
-func pause(ctx context.Context, interval time.Duration) error {
+// pause waits for the interval or until ctx is done.
+func pause(ctx context.Context, interval time.Duration) {
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
 	case <-timer.C:
 	}
-	return ctx.Err()
 }
 
 // TokenVerdict tells whether a failed token request is worth repeating: throttling,

@@ -23,7 +23,7 @@ const (
 	// tokenIssueTimeout bounds a token request, which is detached from the contexts of its callers.
 	tokenIssueTimeout = 120 * time.Second
 
-	subjectTokenHeader = "X-Subject-Token" //nolint:gosec
+	subjectTokenHeader = "X-Subject-Token"
 	publicInterface    = "public"
 )
 

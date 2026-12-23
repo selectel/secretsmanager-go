@@ -22,6 +22,7 @@ import (
 const (
 	maxRetries = 2
 	allCalls   = maxRetries + 1
+	apiPath    = "/api/"
 )
 
 // reply is a scripted answer of the fake server. The zero value is a successful answer.
@@ -122,16 +123,19 @@ func (c *flakyCloud) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *flakyCloud) issueToken(w http.ResponseWriter) {
-	endpoint := []map[string]string{{"interface": "public", "url": c.server.URL + "/api/"}}
+	endpoint := []map[string]string{{"interface": "public", "url": c.server.URL + apiPath}}
 	w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", c.received.issued))
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
+	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
 		"catalog": []map[string]any{
 			{"type": "secrets-manager", "endpoints": endpoint},
 			{"type": "certificate-manager", "endpoints": endpoint},
 		},
 	}})
+	if err != nil {
+		panic(err)
+	}
 }
 
 func pop(queue *[]reply) reply {
@@ -185,8 +189,8 @@ func (c *flakyCloud) clientWith(
 
 func (c *flakyCloud) customURLs() []secretsmanager.ClientOption {
 	return []secretsmanager.ClientOption{
-		secretsmanager.WithCustomURLSecrets(c.server.URL + "/api/"),
-		secretsmanager.WithCustomURLCertificates(c.server.URL + "/api/"),
+		secretsmanager.WithCustomURLSecrets(c.server.URL + apiPath),
+		secretsmanager.WithCustomURLCertificates(c.server.URL + apiPath),
 	}
 }
 
@@ -423,7 +427,7 @@ func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	c.mu.Lock()
 	c.calls++
 	c.mu.Unlock()
-	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r)
+	return (&http.Transport{DisableKeepAlives: true}).RoundTrip(r) //nolint:wrapcheck // Forward the error unchanged.
 }
 
 func TestNoRetryOfCertificateErrors(t *testing.T) {

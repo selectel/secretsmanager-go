@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultTokensURL = "https://cloud.api.selcloud.ru/identity/v3/auth/tokens"
+	defaultTokensURL = "https://cloud.api.selcloud.ru/identity/v3/auth/tokens" //nolint:gosec // Not a credential.
 	testPassword     = "s3cr3t-password"
 )
 
@@ -62,10 +62,13 @@ func (f *fakeCloud) issueToken(w http.ResponseWriter) {
 	}
 	w.Header().Set("X-Subject-Token", "token")
 	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
+	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
 		"catalog":    catalog,
 	}})
+	if err != nil {
+		panic(err)
+	}
 }
 
 func newFakeCloud() *fakeCloud {
@@ -102,6 +105,7 @@ type operation struct {
 	call func(context.Context, *secretsmanager.Client) error
 }
 
+//nolint:wrapcheck // The operations forward the SDK errors under test unchanged.
 func secretOperations() []operation {
 	type cl = *secretsmanager.Client
 	type ctx = context.Context
@@ -122,6 +126,7 @@ func secretOperations() []operation {
 	}
 }
 
+//nolint:wrapcheck // The operations forward the SDK errors under test unchanged.
 func certificateOperations() []operation {
 	type cl = *secretsmanager.Client
 	type ctx = context.Context
