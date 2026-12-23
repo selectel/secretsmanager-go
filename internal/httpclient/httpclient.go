@@ -1,8 +1,10 @@
 package httpclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
 	"github.com/selectel/secretsmanager-go/internal/httpstatus"
+	"github.com/selectel/secretsmanager-go/internal/retry"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 )
 
@@ -53,6 +56,8 @@ type HTTPClient struct {
 	// URLsFromCatalog tells to look up in the Keystone catalog the URL of a service
 	// that has no URL of its own.
 	URLsFromCatalog bool
+	// Retry is the policy of retries after transient errors.
+	Retry retry.Policy
 }
 
 func New(auth auth.Type, httpClient *http.Client) *HTTPClient {
@@ -71,14 +76,51 @@ func (cl *HTTPClient) ServiceURL(ctx context.Context, configured, serviceType st
 	if configured != "" || !cl.URLsFromCatalog {
 		return configured, nil
 	}
-	return cl.Auth.Endpoint(ctx, serviceType) //nolint:wrapcheck // Auth returns the SDK errors.
+	var found string
+	err := cl.Retry.Do(ctx, func() (retry.Verdict, error) {
+		var err error
+		found, err = cl.Auth.Endpoint(ctx, serviceType)
+		return retry.TokenVerdict(err), err
+	})
+	return found, err //nolint:wrapcheck // Auth returns the SDK errors.
 }
 
 // DoRequest — is a helper method, to reduce repeated code.
+// It retries by the Retry policy and, once, with a new token if the API rejects the current one.
 func (cl *HTTPClient) DoRequest(ctx context.Context, method, url string, body io.Reader) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	var payload []byte
+	if body != nil {
+		// Every attempt needs the body from the start.
+		var err error
+		if payload, err = io.ReadAll(body); err != nil {
+			return nil, secretsmanagererrors.Error{
+				Err:  secretsmanagererrors.ErrInternalAppError,
+				Desc: err.Error(),
+			}
+		}
+	}
+
+	call := &apiCall{method: method, url: url, payload: payload}
+	err := cl.Retry.Do(ctx, func() (retry.Verdict, error) { return cl.attempt(ctx, call) })
 	if err != nil {
-		return nil, secretsmanagererrors.Error{
+		return nil, err //nolint:wrapcheck // the attempts return the SDK errors.
+	}
+	return call.response, nil
+}
+
+// apiCall is an API request and what its attempts leave behind.
+type apiCall struct {
+	method, url  string
+	payload      []byte
+	reauthorized bool // the one repeat with a new token is used
+	response     []byte
+}
+
+// attempt sends the request once with the current token.
+func (cl *HTTPClient) attempt(ctx context.Context, call *apiCall) (retry.Verdict, error) {
+	req, err := http.NewRequestWithContext(ctx, call.method, call.url, bytes.NewReader(call.payload))
+	if err != nil {
+		return retry.Stop, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrInternalAppError,
 			Desc: err.Error(),
 		}
@@ -86,35 +128,77 @@ func (cl *HTTPClient) DoRequest(ctx context.Context, method, url string, body io
 
 	token, err := cl.Auth.Token(ctx)
 	if err != nil {
-		return nil, err
+		return retry.TokenVerdict(err), err //nolint:wrapcheck // Auth returns the SDK errors.
 	}
 
+	res := cl.send(req, token)
+	switch {
+	case res.err == nil:
+		call.response = res.body
+		return retry.Stop, nil
+	case res.unauthorized() && !call.reauthorized && cl.Auth.Invalidate(token):
+		call.reauthorized = true
+		return retry.Now, res.err
+	case res.transient(call.method):
+		return retry.Later, res.err
+	}
+	return retry.Stop, res.err
+}
+
+// result of one API request.
+type result struct {
+	body   []byte
+	status int   // zero if there is no response
+	cause  error // why there is no response
+	err    error // the SDK error to return
+}
+
+func (r result) unauthorized() bool {
+	return r.status == http.StatusUnauthorized ||
+		errors.Is(r.err, secretsmanagererrors.ErrUnauthorizedStatusText)
+}
+
+// transient reports whether the failed request is worth repeating.
+func (r result) transient(method string) bool {
+	throttled := r.status == http.StatusTooManyRequests
+	// A repeated POST or PATCH may apply the change twice,
+	// unless it is known that the API has not processed it.
+	if method == http.MethodPost || method == http.MethodPatch {
+		return throttled
+	}
+	if r.cause != nil {
+		return !retry.IsCertificateError(r.cause)
+	}
+	return throttled || r.status >= http.StatusInternalServerError ||
+		errors.Is(r.err, secretsmanagererrors.ErrCannotReadBody)
+}
+
+func (cl *HTTPClient) send(req *http.Request, token string) result {
 	req.Header.Set("X-Auth-Token", token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := cl.Do(req)
 	if err != nil {
-		return nil, secretsmanagererrors.Error{
+		return result{cause: err, err: secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrInternalAppError,
 			Desc: err.Error(),
-		}
+		}}
 	}
 	defer resp.Body.Close()
 
-	err = hasBackendError(resp)
-	if err != nil {
-		return nil, err
+	if err := hasBackendError(resp); err != nil {
+		return result{status: resp.StatusCode, err: err}
 	}
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return []byte{}, secretsmanagererrors.Error{
+		return result{status: resp.StatusCode, err: secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotReadBody,
 			Desc: err.Error(),
-		}
+		}}
 	}
-	return respBody, nil
+	return result{body: respBody, status: resp.StatusCode}
 }
 
 // hasBackendError is a helper function to returning an error from backend

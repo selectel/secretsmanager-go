@@ -2,9 +2,11 @@ package secretsmanager
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/selectel/secretsmanager-go/internal/auth"
 	"github.com/selectel/secretsmanager-go/internal/httpclient"
+	"github.com/selectel/secretsmanager-go/internal/retry"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 	"github.com/selectel/secretsmanager-go/service/certs"
 	"github.com/selectel/secretsmanager-go/service/secrets"
@@ -79,7 +81,26 @@ func WithCustomHTTPClient(customHTTPClient *http.Client) ClientOption {
 	}
 }
 
+// RetryPolicy tells how to repeat what failed with a transient error.
+type RetryPolicy struct {
+	// MaxRetries is the number of retries after the first attempt.
+	MaxRetries int
+	// Interval is the pause before a retry.
+	Interval time.Duration
+}
+
+// WithRetryPolicy makes the client repeat token and API requests that failed with a transient
+// error: throttling, a server error or a network error, except certificate errors. A POST or PATCH
+// API request is repeated only when it is throttled. There are no such retries without this option.
+func WithRetryPolicy(policy RetryPolicy) ClientOption {
+	return func(c *Client) {
+		c.cfg.retryPolicy = policy
+	}
+}
+
 type config struct {
+	retryPolicy RetryPolicy
+
 	// URLs set by the options, nil if not set.
 	customURLSecrets      *string
 	customURLCertificates *string
@@ -106,6 +127,14 @@ func New(options ...ClientOption) (*Client, error) {
 		option(cl)
 	}
 
+	policy := cl.cfg.retryPolicy
+	if policy.MaxRetries < 0 || policy.Interval < 0 {
+		return nil, secretsmanagererrors.Error{
+			Err:  secretsmanagererrors.ErrBadRequestStatusText,
+			Desc: "MaxRetries and Interval of RetryPolicy must not be negative",
+		}
+	}
+
 	// Tokens of a service user are requested with the same HTTP client as the API.
 	httpClient := httpclient.New(nil, cl.cfg.customHTTPClient)
 
@@ -114,6 +143,7 @@ func New(options ...ClientOption) (*Client, error) {
 		return nil, err
 	}
 	httpClient.Auth = auth
+	httpClient.Retry = retry.Policy(cl.cfg.retryPolicy)
 
 	fallbackSecrets, fallbackCertificates := defaultAPIURLSecrets, defaultAPIURLUserCertificates
 	if cl.cfg.authOpts.ServiceUser != nil {
