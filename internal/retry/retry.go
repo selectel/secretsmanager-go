@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"time"
 
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
@@ -70,7 +71,7 @@ func pause(ctx context.Context, interval time.Duration) error {
 // a server error or a network error. Nothing is sent to the API before a token is issued,
 // so this does not depend on the method of the API request.
 func TokenVerdict(err error) Verdict {
-	if IsCertificateError(err) {
+	if IsCertificateError(err) || isURLParseError(err) {
 		return Stop
 	}
 	for _, transient := range []error{
@@ -83,6 +84,12 @@ func TokenVerdict(err error) Verdict {
 		}
 	}
 	return Stop
+}
+
+// isURLParseError reports whether a request could not be built because of its URL.
+func isURLParseError(err error) bool {
+	var urlErr *url.Error
+	return errors.As(err, &urlErr) && urlErr.Op == "parse"
 }
 
 // IsCertificateError reports whether a connection failed because of a certificate,

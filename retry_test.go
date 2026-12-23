@@ -485,3 +485,25 @@ func TestDoneContextStopsRetries(t *testing.T) {
 		assert.Len(t, cloud.seen().methods, 1)
 	})
 }
+
+func TestNoRetryOfUnparsableAuthURL(t *testing.T) {
+	user := serviceUser()
+	user.AuthURL = "://keystone"
+
+	for name, options := range map[string][]secretsmanager.ClientOption{
+		"catalog": nil, "custom URL": {secretsmanager.WithCustomURLSecrets("https://custom.test/")},
+	} {
+		cl, err := secretsmanager.New(append(options,
+			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUser: user}),
+			secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: maxRetries, Interval: time.Hour}),
+		)...)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+
+		_, err = cl.Secrets.Get(ctx, "key")
+
+		require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError, name)
+		require.NotErrorIs(t, err, context.DeadlineExceeded, name)
+	}
+}
