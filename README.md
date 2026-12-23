@@ -19,13 +19,70 @@ go get github.com/selectel/secretsmanager-go
 
 ## Authentication
 
-To work with Selectel API:
-- You're gonna need a Selectel account.
-- [Keystone Token](https://developers.selectel.com/docs/control-panel/authorization/#keystone-token)   
+To work with Selectel API you're gonna need a Selectel account and one of the two authentication methods.
+Exactly one of them must be set in `AuthOpts`:
+
+| | `ServiceUser` | `KeystoneToken` |
+|---|---|---|
+| What you pass | Credentials of a service user | A ready [Keystone Token](https://developers.selectel.com/docs/control-panel/authorization/#keystone-token) |
+| Token | Issued and renewed by the client | Used as is, the client cannot renew it |
+| API addresses | Taken from the Keystone service catalog | Default ones |
+
+### Service user
+
+```go
+cl, err := secretsmanager.New(
+	secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{
+		ServiceUser: &secretsmanager.ServiceUserCredentials{
+			AccountID: os.Getenv("SELECTEL_ACCOUNT_ID"),
+			ProjectID: os.Getenv("SELECTEL_PROJECT_ID"),
+			Username:  os.Getenv("SELECTEL_USERNAME"),
+			Password:  os.Getenv("SELECTEL_PASSWORD"),
+		},
+	}),
+)
+```
+
+- The client issues a project scoped token on the first request, shares it between requests
+  and renews it 5 minutes before it expires.
+- If the API rejects the token, the client gets a new one and repeats the request once.
+- `AuthURL` is optional, `https://cloud.api.selcloud.ru/identity/v3` is used by default.
+
+A full program is in [📄 examples/list-with-service-user](./examples/list-with-service-user/main.go).
+
+### API addresses
+
+The address of each API is chosen in this order:
+
+1. The URL set with `WithCustomURLSecrets` or `WithCustomURLCertificates`.
+2. With `ServiceUser`: the public URL of the `secrets-manager` or `certificate-manager` service
+   in the Keystone catalog. If the catalog has no such URL or has different ones, requests fail
+   with `ErrCannotFormatEndpoint`. An empty custom URL also means "take it from the catalog".
+3. With `KeystoneToken`: the default URL, `https://cloud.api.selcloud.ru/secrets-manager/`
+   or `https://cloud.api.selcloud.ru/certificate-manager/`.
+
+### Retries
+
+There are no retries after transient errors by default. Turn them on with `WithRetryPolicy`:
+
+```go
+secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interval: time.Second})
+```
+
+- Token and API requests are repeated on throttling (429), server errors (5xx) and network errors.
+- Certificate errors and TLS alerts sent by the server are not retried.
+- `POST` and `PATCH` API requests may apply a change twice, so they are repeated only when
+  throttled (429).
+- A `DELETE` repeated after a lost response may return `ErrNotFoundStatusText`,
+  although the deletion succeeded.
+- The lookup of an address in the Keystone catalog and the request itself count their retries
+  separately, so one call may make up to `MaxRetries` retries for each.
+- The one repeat with a new token after a rejected one (401, `ServiceUser` only) does not depend
+  on the policy, applies to any method and does not count towards `MaxRetries`.
 
 ## Usage
-> [!IMPORTANT]
-> At the moment you need to pass a **Valid** Keystone Token to use it.
+> [!NOTE]
+> The example below uses a ready Keystone Token, which must be **valid** for the whole time the client is used.
 
 ```go
 package main

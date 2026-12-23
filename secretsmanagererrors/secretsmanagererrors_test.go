@@ -22,6 +22,7 @@ func TestGetError(t *testing.T) {
 		"unknown":                 secretsmanagererrors.ErrUnknown,
 		"client has no auth":      secretsmanagererrors.ErrClientNoAuthOpts,
 		"auth token unauthorized": secretsmanagererrors.ErrAuthTokenUnathorized,
+		"invalid credentials":     secretsmanagererrors.ErrInvalidCredentials,
 	}
 
 	for name, expErr := range tests {

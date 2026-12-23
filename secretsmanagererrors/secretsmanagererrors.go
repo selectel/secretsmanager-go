@@ -14,6 +14,8 @@ var (
 	// Errors for Auth.
 	ErrClientNoAuthOpts     = errors.New("CLIENT_NO_AUTH_METHOD")
 	ErrAuthTokenUnathorized = errors.New("AUTH_TOKEN_UNAUTHORIZED")
+	// ErrInvalidCredentials means that Keystone rejected the credentials of a service user.
+	ErrInvalidCredentials = errors.New("INVALID_CREDENTIALS")
 
 	// Errors for Secrets Service.
 	ErrEmptySecretName         = errors.New("EMPTY_SECRET_NAME")
@@ -51,6 +53,7 @@ var (
 	stringToError = map[string]error{
 		ErrClientNoAuthOpts.Error():     ErrClientNoAuthOpts,
 		ErrAuthTokenUnathorized.Error(): ErrAuthTokenUnathorized,
+		ErrInvalidCredentials.Error():   ErrInvalidCredentials,
 
 		ErrEmptySecretName.Error():         ErrEmptySecretName,
 		ErrEmptySecretValue.Error():        ErrEmptySecretValue,
@@ -110,4 +113,9 @@ func (e Error) Error() string {
 
 func (e Error) Is(err error) bool {
 	return errors.Is(e.Err, err)
+}
+
+// Unwrap gives errors.As access to the underlying error.
+func (e Error) Unwrap() error {
+	return e.Err
 }
