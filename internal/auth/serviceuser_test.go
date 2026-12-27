@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -422,4 +423,21 @@ func TestKeystoneTokenAuth(t *testing.T) {
 	_, err = a.Endpoint(context.Background(), "secrets-manager")
 	require.ErrorIs(t, err, secretsmanagererrors.ErrCannotFormatEndpoint)
 	assert.NotContains(t, err.Error(), "ready-token")
+}
+
+func TestTokenUnparsableAuthURL(t *testing.T) {
+	a, err := auth.NewServiceUserAuth(auth.Credentials{
+		AuthURL: "://keystone", AccountID: "1", ProjectID: "2", Username: "3", Password: password,
+	}, nil)
+	require.NoError(t, err)
+
+	token, err := a.Token(context.Background())
+
+	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
+	// The url.Error tells the retries that another attempt cannot help.
+	var urlErr *url.Error
+	require.ErrorAs(t, err, &urlErr)
+	assert.Equal(t, "parse", urlErr.Op)
+	assert.NotContains(t, err.Error(), password)
+	assert.Empty(t, token)
 }
