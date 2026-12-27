@@ -17,8 +17,39 @@ Any of these can be handled as a special type [secretsmanagererrors.Error](../se
 
 Other failures of a token request are reported with the same errors as failures of the API, for example
 `ErrTooManyRequestsText` or `ErrInternalErrorStatusText`, and their description starts with `keystone:`.
+The exception is 404, which is reported as `ErrUnexpectedResponse`, see below.
 
-`secretsmanagererrors.Error` implements `Unwrap`, so `errors.As` also reaches the error it holds.
+## Unexpected responses
+
+`ErrUnexpectedResponse` means that the response is not an answer of the Secrets Manager API in its format:
+
+- Keystone answered a token request with 404, for example because of a wrong `AuthURL`. This error
+  is not `ErrNotFoundStatusText`.
+- A failed API request got a body that is not an error of the API, for example a plain text or empty
+  response of a gateway. `Err` of such an error is the sentinel of the HTTP status, such as
+  `ErrNotFoundStatusText` or `ErrInternalErrorStatusText`, and `Cause` is
+  `ErrUnexpectedResponse`. A rejected token (401) is reported
+  as `ErrAuthTokenUnathorized` only.
+
+So a secret or a certificate is missing only if the error is `ErrNotFoundStatusText` and not
+`ErrUnexpectedResponse`:
+
+```go
+missing := errors.Is(err, secretsmanagererrors.ErrNotFoundStatusText) &&
+    !errors.Is(err, secretsmanagererrors.ErrUnexpectedResponse)
+```
+
+## Err and Cause
+
+`Err` of `secretsmanagererrors.Error` is always one of the errors of this package, so it can be
+compared with `==` or used in a `switch`. The optional `Cause` holds what else is known about the failure:
+
+| Failure | `Err` | `Cause` |
+|---|---|---|
+| A response that is not an error of the API | The sentinel of the HTTP status | `ErrUnexpectedResponse` |
+| A token request got no response or could not read it | `ErrInternalAppError` | The network error |
+
+`errors.Is` and `errors.As` look at both fields, the text of the error does not include `Cause`.
 
 ## Handling errors
 

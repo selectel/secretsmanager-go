@@ -48,6 +48,9 @@ var (
 	ErrMethodNotAllowed        = errors.New("NOT_ALLOWED")
 
 	ErrUnknown = errors.New("UNKNOWN_ERROR")
+	// ErrUnexpectedResponse means that the response is not an answer of the Secrets Manager API
+	// in its format, e.g. it comes from a gateway or from a wrong address.
+	ErrUnexpectedResponse = errors.New("UNEXPECTED_RESPONSE")
 
 	//nolint:gochecknoglobals
 	stringToError = map[string]error{
@@ -81,7 +84,8 @@ var (
 		ErrTooManyRequestsText.Error():     ErrTooManyRequestsText,
 		ErrMethodNotAllowed.Error():        ErrMethodNotAllowed,
 
-		ErrUnknown.Error(): ErrUnknown,
+		ErrUnknown.Error():            ErrUnknown,
+		ErrUnexpectedResponse.Error(): ErrUnexpectedResponse,
 	}
 )
 
@@ -103,8 +107,12 @@ func GetError(errorString string) error {
 
 // Error — an error returned by the Secrets Manager SDK to user.
 type Error struct {
+	// Err is one of the errors of this package.
 	Err  error
 	Desc string
+	// Cause is optional: what else is known about the failure, e.g. the network error
+	// or ErrUnexpectedResponse. errors.Is and errors.As see it, the text of the error does not.
+	Cause error
 }
 
 func (e Error) Error() string {
@@ -112,10 +120,13 @@ func (e Error) Error() string {
 }
 
 func (e Error) Is(err error) bool {
-	return errors.Is(e.Err, err)
+	return errors.Is(e.Err, err) || (e.Cause != nil && errors.Is(e.Cause, err))
 }
 
-// Unwrap gives errors.As access to the underlying error.
-func (e Error) Unwrap() error {
-	return e.Err
+// Unwrap gives errors.As access to Err and Cause.
+func (e Error) Unwrap() []error {
+	if e.Cause == nil {
+		return []error{e.Err}
+	}
+	return []error{e.Err, e.Cause}
 }

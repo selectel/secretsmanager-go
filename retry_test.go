@@ -377,7 +377,7 @@ func TestRetryTokenIssue(t *testing.T) {
 		"401":                {unauthorized, 1, secretsmanagererrors.ErrInvalidCredentials},
 		"400":                {reply{status: http.StatusBadRequest}, 1, secretsmanagererrors.ErrBadRequestStatusText},
 		"403":                {reply{status: http.StatusForbidden}, 1, secretsmanagererrors.ErrForbiddenStatusText},
-		"404":                {reply{status: http.StatusNotFound}, 1, secretsmanagererrors.ErrNotFoundStatusText},
+		"404":                {reply{status: http.StatusNotFound}, 1, secretsmanagererrors.ErrUnexpectedResponse},
 	}
 
 	for name, test := range tests {

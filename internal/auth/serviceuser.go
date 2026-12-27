@@ -229,26 +229,21 @@ func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 
 func statusError(statusCode int) error {
 	sentinel := httpstatus.Sentinel(statusCode)
-	if statusCode == http.StatusUnauthorized {
+	switch statusCode {
+	case http.StatusUnauthorized:
 		sentinel = secretsmanagererrors.ErrInvalidCredentials
+	case http.StatusNotFound:
+		// Not ErrNotFoundStatusText: a wrong AuthURL must not read as a missing secret.
+		sentinel = secretsmanagererrors.ErrUnexpectedResponse
 	}
 	return secretsmanagererrors.Error{Err: sentinel, Desc: fmt.Sprintf("keystone: HTTP status %d", statusCode)}
 }
 
-// causedError is a sentinel that keeps the original error available for errors.Is and errors.As.
-type causedError struct {
-	sentinel error
-	cause    error
-}
-
-func (e causedError) Error() string { return e.sentinel.Error() }
-
-func (e causedError) Unwrap() []error { return []error{e.sentinel, e.cause} }
-
 func requestError(cause error) error {
 	return secretsmanagererrors.Error{
-		Err:  causedError{sentinel: secretsmanagererrors.ErrInternalAppError, cause: cause},
-		Desc: "keystone: " + cause.Error(),
+		Err:   secretsmanagererrors.ErrInternalAppError,
+		Desc:  "keystone: " + cause.Error(),
+		Cause: cause,
 	}
 }
 
@@ -295,8 +290,7 @@ func normalizeURL(raw string) (string, error) {
 
 func endpointError(serviceType, problem string) error {
 	return secretsmanagererrors.Error{
-		Err: secretsmanagererrors.ErrCannotFormatEndpoint,
-		Desc: fmt.Sprintf("service %q %s in the Keystone catalog, "+
-			"set the URL with WithCustomURLSecrets or WithCustomURLCertificates", serviceType, problem),
+		Err:  secretsmanagererrors.ErrCannotFormatEndpoint,
+		Desc: fmt.Sprintf("service %q %s in the Keystone catalog", serviceType, problem),
 	}
 }

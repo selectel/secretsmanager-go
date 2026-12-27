@@ -251,7 +251,7 @@ func TestServiceUserKeystoneStatus(t *testing.T) {
 	for status, expErr := range map[int]error{
 		http.StatusUnauthorized:       secretsmanagererrors.ErrInvalidCredentials,
 		http.StatusForbidden:          secretsmanagererrors.ErrForbiddenStatusText,
-		http.StatusNotFound:           secretsmanagererrors.ErrNotFoundStatusText,
+		http.StatusNotFound:           secretsmanagererrors.ErrUnexpectedResponse,
 		http.StatusTooManyRequests:    secretsmanagererrors.ErrTooManyRequestsText,
 		http.StatusBadGateway:         secretsmanagererrors.ErrInternalErrorStatusText,
 		http.StatusServiceUnavailable: secretsmanagererrors.ErrInternalErrorStatusText,
@@ -265,8 +265,12 @@ func TestServiceUserKeystoneStatus(t *testing.T) {
 
 			require.ErrorIs(t, err, expErr)
 			require.NotErrorIs(t, err, secretsmanagererrors.ErrAuthTokenUnathorized)
+			// A 404 of Keystone must not read as a missing secret.
+			require.NotErrorIs(t, err, secretsmanagererrors.ErrNotFoundStatusText)
 			var smErr secretsmanagererrors.Error
 			require.ErrorAs(t, err, &smErr)
+			assert.Equal(t, expErr, smErr.Err)
+			require.NoError(t, smErr.Cause)
 			assert.Contains(t, smErr.Desc, fmt.Sprintf("HTTP status %d", status))
 			assert.NotContains(t, err.Error(), password)
 
@@ -318,6 +322,10 @@ func TestServiceUserBrokenResponseBody(t *testing.T) {
 
 	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+	var smErr secretsmanagererrors.Error
+	require.ErrorAs(t, err, &smErr)
+	assert.Equal(t, secretsmanagererrors.ErrInternalAppError, smErr.Err)
+	assert.Equal(t, io.ErrUnexpectedEOF, smErr.Cause)
 	require.NotErrorIs(t, err, secretsmanagererrors.ErrCannotUnmarshalBody)
 	assert.NotContains(t, err.Error(), "leaked-token")
 }
@@ -394,9 +402,9 @@ func TestServiceUserEndpointError(t *testing.T) {
 			_, err := newServiceUser(t, ks.credentials(), nil).Endpoint(context.Background(), "secrets-manager")
 
 			require.ErrorIs(t, err, secretsmanagererrors.ErrCannotFormatEndpoint)
-			for _, s := range []string{"secrets-manager", "WithCustomURLSecrets", "WithCustomURLCertificates"} {
-				assert.Contains(t, err.Error(), s)
-			}
+			assert.Contains(t, err.Error(), "secrets-manager")
+			// Users of integrations cannot set the SDK options.
+			assert.NotContains(t, err.Error(), "WithCustomURL")
 		})
 	}
 }

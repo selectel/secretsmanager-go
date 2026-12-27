@@ -57,7 +57,8 @@ The address of each API is chosen in this order:
 1. The URL set with `WithCustomURLSecrets` or `WithCustomURLCertificates`.
 2. With `ServiceUser`: the public URL of the `secrets-manager` or `certificate-manager` service
    in the Keystone catalog. If the catalog has no such URL or has different ones, requests fail
-   with `ErrCannotFormatEndpoint`. An empty custom URL also means "take it from the catalog".
+   with `ErrCannotFormatEndpoint`, then set the URL with the option. An empty custom URL also means
+   "take it from the catalog".
 3. With `KeystoneToken`: the default URL, `https://cloud.api.selcloud.ru/secrets-manager/`
    or `https://cloud.api.selcloud.ru/certificate-manager/`.
 

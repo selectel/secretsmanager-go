@@ -251,7 +251,13 @@ func statusCodeError(statusCode int, body []byte) error {
 		desc += ": " + text
 	}
 
-	return secretsmanagererrors.Error{Err: httpstatus.Sentinel(statusCode), Desc: desc}
+	// The sentinel of the status stays for compatibility: a 404 of a gateway still matches
+	// ErrNotFoundStatusText, and ErrUnexpectedResponse tells it from a 404 of the API.
+	return secretsmanagererrors.Error{
+		Err:   httpstatus.Sentinel(statusCode),
+		Desc:  desc,
+		Cause: secretsmanagererrors.ErrUnexpectedResponse,
+	}
 }
 
 // truncateAtRuneBoundary cuts text to at most limit bytes without splitting a UTF-8 rune.
