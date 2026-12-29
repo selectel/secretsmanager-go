@@ -67,7 +67,7 @@ func newFlakyCloud(t *testing.T) *flakyCloud {
 
 // seen is what the fake cloud has received since the last reset.
 type seen struct {
-	issued  int // token requests
+	issued  int // Keystone requests
 	methods []string
 	tokens  []string // tokens of the API requests
 	bodies  []string // bodies of the API requests
@@ -97,7 +97,7 @@ func (c *flakyCloud) serve(w http.ResponseWriter, r *http.Request) {
 		c.received.issued++
 		next := pop(&c.keystone)
 		if next == ok {
-			c.issueToken(w)
+			c.answerKeystone(w, r.Method)
 			return
 		}
 		next.write(w)
@@ -122,10 +122,13 @@ func (c *flakyCloud) serve(w http.ResponseWriter, r *http.Request) {
 	next.write(w)
 }
 
-func (c *flakyCloud) issueToken(w http.ResponseWriter) {
+// answerKeystone issues a token or, for a GET request, describes a ready one.
+func (c *flakyCloud) answerKeystone(w http.ResponseWriter, method string) {
 	endpoint := []map[string]string{{"interface": "public", "url": c.server.URL + apiPath}}
-	w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", c.received.issued))
-	w.WriteHeader(http.StatusCreated)
+	if method == http.MethodPost {
+		w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", c.received.issued))
+		w.WriteHeader(http.StatusCreated)
+	}
 	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
 		"catalog": []map[string]any{
@@ -165,10 +168,14 @@ func (r reply) write(w http.ResponseWriter) {
 	}
 }
 
+func (c *flakyCloud) authURL() secretsmanager.ClientOption {
+	return secretsmanager.WithAuthURL(c.server.URL + "/v3")
+}
+
 // client returns a service user client of the fake cloud.
 func (c *flakyCloud) client(t *testing.T, options ...secretsmanager.ClientOption) *secretsmanager.Client {
 	t.Helper()
-	options = append(options, secretsmanager.WithAuthURL(c.server.URL+"/v3"))
+	options = append(options, c.authURL())
 	return c.clientWith(t, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()}, options...)
 }
 
@@ -184,6 +191,41 @@ func (c *flakyCloud) clientWith(
 	cl, err := secretsmanager.New(options...)
 	require.NoError(t, err)
 	return cl
+}
+
+// tokenClient returns a ready token client of the fake cloud.
+func (c *flakyCloud) tokenClient(t *testing.T, options ...secretsmanager.ClientOption) *secretsmanager.Client {
+	t.Helper()
+	options = append(options, c.authURL())
+	return c.clientWith(t, &secretsmanager.AuthOpts{KeystoneToken: "token"}, options...)
+}
+
+// keystoneCase is an authentication method and the ways its client gets to Keystone.
+type keystoneCase struct {
+	client    func(*testing.T, ...secretsmanager.ClientOption) *secretsmanager.Client
+	paths     map[string][]secretsmanager.ClientOption
+	truncated reply // a response cut in the middle of the body with the status of success
+	rejected  error // the error when Keystone answers 401
+}
+
+// keystoneCases lists the requests to Keystone: the token of a service user is issued while
+// looking up the address in the catalog or, with custom URLs, for the request itself,
+// and a ready token is only sent to Keystone for the catalog.
+func (c *flakyCloud) keystoneCases() map[string]keystoneCase {
+	return map[string]keystoneCase{
+		"Service user": {
+			client:    c.client,
+			paths:     map[string][]secretsmanager.ClientOption{"catalog": nil, "custom URL": c.customURLs()},
+			truncated: truncatedToken,
+			rejected:  secretsmanagererrors.ErrInvalidCredentials,
+		},
+		"Keystone token": {
+			client:    c.tokenClient,
+			paths:     map[string][]secretsmanager.ClientOption{"catalog": nil},
+			truncated: truncated,
+			rejected:  secretsmanagererrors.ErrAuthTokenUnathorized,
+		},
+	}
 }
 
 func (c *flakyCloud) customURLs() []secretsmanager.ClientOption {
@@ -361,58 +403,59 @@ func TestKeystoneTokenIsNotReplaced(t *testing.T) {
 	assert.Zero(t, cloud.seen().issued)
 }
 
-// The token is issued while looking up the address in the catalog or, with custom URLs,
-// for the request itself. Both follow the policy, for any method.
-func TestRetryTokenIssue(t *testing.T) {
-	tests := map[string]struct {
-		reply reply
-		calls int
-		err   error
-	}{
-		"429":                {throttled, allCalls, secretsmanagererrors.ErrTooManyRequestsText},
-		"500":                {serverError, allCalls, secretsmanagererrors.ErrInternalErrorStatusText},
-		"Dropped connection": {dropped, allCalls, secretsmanagererrors.ErrInternalAppError},
-		"Truncated body":     {truncatedToken, allCalls, secretsmanagererrors.ErrInternalAppError},
-		"401":                {unauthorized, 1, secretsmanagererrors.ErrInvalidCredentials},
-		"400":                {reply{status: http.StatusBadRequest}, 1, secretsmanagererrors.ErrBadRequestStatusText},
-		"403":                {reply{status: http.StatusForbidden}, 1, secretsmanagererrors.ErrForbiddenStatusText},
-		"404":                {reply{status: http.StatusNotFound}, 1, secretsmanagererrors.ErrUnexpectedResponse},
-	}
+// Keystone requests follow the policy, whatever the method of the API request.
+func TestRetryKeystoneRequest(t *testing.T) {
+	cloud := newFlakyCloud(t)
+	for methodName, method := range cloud.keystoneCases() {
+		tests := map[string]struct {
+			reply reply
+			calls int
+			err   error
+		}{
+			"429":                {throttled, allCalls, secretsmanagererrors.ErrTooManyRequestsText},
+			"500":                {serverError, allCalls, secretsmanagererrors.ErrInternalErrorStatusText},
+			"Dropped connection": {dropped, allCalls, secretsmanagererrors.ErrInternalAppError},
+			"Truncated body":     {method.truncated, allCalls, secretsmanagererrors.ErrInternalAppError},
+			"401":                {unauthorized, 1, method.rejected},
+			"400": {
+				reply{status: http.StatusBadRequest}, 1, secretsmanagererrors.ErrBadRequestStatusText,
+			},
+			"403": {reply{status: http.StatusForbidden}, 1, secretsmanagererrors.ErrForbiddenStatusText},
+			"404": {reply{status: http.StatusNotFound}, 1, secretsmanagererrors.ErrUnexpectedResponse},
+		}
 
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			cloud := newFlakyCloud(t)
-			for path, options := range map[string][]secretsmanager.ClientOption{
-				"catalog": nil, "custom URL": cloud.customURLs(),
-			} {
-				for _, op := range allOperations() {
-					cloud.reset([]reply{test.reply}, nil)
-					cl := cloud.client(t, append(options, withRetries())...)
+		for name, test := range tests {
+			t.Run(methodName+", "+name, func(t *testing.T) {
+				for path, options := range method.paths {
+					for _, op := range allOperations() {
+						cloud.reset([]reply{test.reply}, nil)
+						cl := method.client(t, append(options, withRetries())...)
 
-					err := op.call(context.Background(), cl)
+						err := op.call(context.Background(), cl)
 
-					require.ErrorIs(t, err, test.err, path+" "+op.name)
-					assert.Equal(t, test.calls, cloud.seen().issued, path+" "+op.name)
-					assert.Empty(t, cloud.seen().methods, path+" "+op.name)
+						require.ErrorIs(t, err, test.err, path+" "+op.name)
+						assert.Equal(t, test.calls, cloud.seen().issued, path+" "+op.name)
+						assert.Empty(t, cloud.seen().methods, path+" "+op.name)
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
-func TestRetryTokenIssueSucceeds(t *testing.T) {
+func TestRetryKeystoneRequestSucceeds(t *testing.T) {
 	cloud := newFlakyCloud(t)
-	for name, options := range map[string][]secretsmanager.ClientOption{
-		"catalog": nil, "custom URL": cloud.customURLs(),
-	} {
-		cloud.reset([]reply{throttled, dropped, ok}, nil)
+	for methodName, method := range cloud.keystoneCases() {
+		for path, options := range method.paths {
+			cloud.reset([]reply{throttled, dropped, ok}, nil)
 
-		_, err := cloud.client(t, append(options, withRetries())...).
-			Secrets.CreateVersion(context.Background(), "key", "value", true)
+			_, err := method.client(t, append(options, withRetries())...).
+				Secrets.CreateVersion(context.Background(), "key", "value", true)
 
-		require.NoError(t, err, name)
-		assert.Equal(t, allCalls, cloud.seen().issued, name)
-		assert.Len(t, cloud.seen().methods, 1, name)
+			require.NoError(t, err, methodName+" "+path)
+			assert.Equal(t, allCalls, cloud.seen().issued, methodName+" "+path)
+			assert.Len(t, cloud.seen().methods, 1, methodName+" "+path)
+		}
 	}
 }
 
@@ -433,17 +476,21 @@ func TestNoRetryOfCertificateErrors(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
 	for name, authOpts := range map[string]*secretsmanager.AuthOpts{
-		"API":      {KeystoneToken: "token"},
-		"Keystone": {ServiceUserCredentials: serviceUser()},
+		"API":                     {KeystoneToken: "token"},
+		"Keystone, service user":  {ServiceUserCredentials: serviceUser()},
+		"Keystone, catalog token": {KeystoneToken: "token"},
 	} {
 		transport := &countingTransport{}
-		cl, err := secretsmanager.New(
+		options := []secretsmanager.ClientOption{
 			secretsmanager.WithAuthOpts(authOpts),
 			secretsmanager.WithCustomHTTPClient(&http.Client{Transport: transport}),
-			secretsmanager.WithCustomURLSecrets(server.URL),
-			secretsmanager.WithAuthURL(server.URL+"/v3"),
+			secretsmanager.WithAuthURL(server.URL + "/v3"),
 			withRetries(),
-		)
+		}
+		if name != "Keystone, catalog token" {
+			options = append(options, secretsmanager.WithCustomURLSecrets(server.URL))
+		}
+		cl, err := secretsmanager.New(options...)
 		require.NoError(t, err)
 
 		_, err = cl.Secrets.Get(context.Background(), "key")
@@ -459,16 +506,20 @@ func TestDoneContextStopsRetries(t *testing.T) {
 	)
 
 	t.Run("During the pause", func(t *testing.T) {
-		for name, script := range map[string][2][]reply{
-			"API":      {nil, {serverError}},
-			"Keystone": {{serverError}, nil},
+		cloud := newFlakyCloud(t)
+		for name, script := range map[string]struct {
+			client        func(*testing.T, ...secretsmanager.ClientOption) *secretsmanager.Client
+			keystone, api []reply
+		}{
+			"API":                    {client: cloud.client, api: []reply{serverError}},
+			"Keystone, service user": {client: cloud.client, keystone: []reply{serverError}},
+			"Keystone, ready token":  {client: cloud.tokenClient, keystone: []reply{serverError}},
 		} {
-			cloud := newFlakyCloud(t)
-			cloud.reset(script[0], script[1])
+			cloud.reset(script.keystone, script.api)
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
 
-			_, err := cloud.client(t, hourly).Secrets.Get(ctx, "key")
+			_, err := script.client(t, hourly).Secrets.Get(ctx, "key")
 
 			require.ErrorIs(t, err, context.DeadlineExceeded, name)
 			require.ErrorIs(t, err, secretsmanagererrors.ErrInternalErrorStatusText, name)
@@ -488,11 +539,18 @@ func TestDoneContextStopsRetries(t *testing.T) {
 }
 
 func TestNoRetryOfUnparsableAuthURL(t *testing.T) {
-	for name, options := range map[string][]secretsmanager.ClientOption{
-		"catalog": nil, "custom URL": {secretsmanager.WithCustomURLSecrets("https://custom.test/")},
+	user := &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()}
+	custom := []secretsmanager.ClientOption{secretsmanager.WithCustomURLSecrets("https://custom.test/")}
+	for name, test := range map[string]struct {
+		authOpts *secretsmanager.AuthOpts
+		options  []secretsmanager.ClientOption
+	}{
+		"catalog":     {authOpts: user},
+		"custom URL":  {authOpts: user, options: custom},
+		"ready token": {authOpts: &secretsmanager.AuthOpts{KeystoneToken: "token"}},
 	} {
-		cl, err := secretsmanager.New(append(options,
-			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()}),
+		cl, err := secretsmanager.New(append(test.options,
+			secretsmanager.WithAuthOpts(test.authOpts),
 			secretsmanager.WithAuthURL("://keystone"),
 			secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: maxRetries, Interval: time.Hour}),
 		)...)

@@ -53,9 +53,6 @@ const ( // defaultHTTPTimeout represents the default timeout (in seconds) for HT
 type HTTPClient struct {
 	*http.Client
 	Auth auth.Type
-	// URLsFromCatalog tells to look up in the Keystone catalog the URL of a service
-	// that has no URL of its own.
-	URLsFromCatalog bool
 	// Retry is the policy of retries after transient errors.
 	Retry retry.Policy
 }
@@ -69,7 +66,7 @@ func New(auth auth.Type, httpClient *http.Client) *HTTPClient {
 
 // ServiceURL returns the configured URL of a service or the one from the Keystone catalog.
 func (cl *HTTPClient) ServiceURL(ctx context.Context, configured, serviceType string) (string, error) {
-	if configured != "" || !cl.URLsFromCatalog {
+	if configured != "" {
 		return configured, nil
 	}
 	var found string

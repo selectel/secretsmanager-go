@@ -3,7 +3,9 @@ package certs_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,17 +23,20 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
 }
 
-// serviceWithoutAddress has to look up the address in the catalog, and a ready token has none.
+// serviceWithoutAddress has to look up the address in the catalog, and the catalog is empty.
 func serviceWithoutAddress(t *testing.T) *certs.Service {
 	t.Helper()
-	a, err := auth.NewKeystoneTokenAuth("dummy")
+	httpClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Method != http.MethodGet || req.URL.String() != "http://keystone.test/v3/auth/tokens" {
+			t.Errorf("unexpected request %s %s", req.Method, req.URL)
+			return nil, errors.New("unexpected request")
+		}
+		body := io.NopCloser(strings.NewReader(`{"token":{}}`))
+		return &http.Response{StatusCode: http.StatusOK, Body: body}, nil
+	})}
+	a, err := auth.NewKeystoneTokenAuth("dummy", "http://keystone.test/v3", httpClient)
 	require.NoError(t, err)
-	client := httpclient.New(a, &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		t.Errorf("unexpected request %s %s", req.Method, req.URL)
-		return nil, errors.New("unexpected request")
-	})})
-	client.URLsFromCatalog = true
-	return certs.New("", client)
+	return certs.New("", httpclient.New(a, httpClient))
 }
 
 func TestAddressError(t *testing.T) {
@@ -76,7 +81,7 @@ func TestAddressError(t *testing.T) {
 			call()
 
 			require.ErrorIs(t, err, secretsmanagererrors.ErrCannotFormatEndpoint)
-			assert.Contains(t, err.Error(), "to find certificate-manager")
+			assert.Contains(t, err.Error(), `service "certificate-manager"`)
 		})
 	}
 }

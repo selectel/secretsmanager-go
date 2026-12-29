@@ -155,7 +155,7 @@ func doBackendRequest(t *testing.T, test backendErrorTest) error {
 	}))
 	defer srv.Close()
 
-	a, err := auth.NewKeystoneTokenAuth("dummy")
+	a, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 	require.NoError(t, err)
 	cl := httpclient.New(a, srv.Client())
 

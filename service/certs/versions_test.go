@@ -21,7 +21,7 @@ func versionService(t *testing.T, handler http.HandlerFunc) *certs.Service {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	authenticator, err := auth.NewKeystoneTokenAuth("dummy")
+	authenticator, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 	require.NoError(t, err)
 	return certs.New(server.URL, httpclient.New(authenticator, server.Client()))
 }

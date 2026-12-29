@@ -12,7 +12,10 @@ import (
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 )
 
-const subjectTokenHeader = "X-Subject-Token"
+const (
+	authTokenHeader    = "X-Auth-Token" //nolint:gosec // A header name.
+	subjectTokenHeader = "X-Subject-Token"
+)
 
 type tokenResponse struct {
 	Token struct {
@@ -32,9 +35,9 @@ func newTokensRequest(ctx context.Context, method, authURL string, body io.Reade
 }
 
 // exchange sends a request to Keystone and returns the headers and the body of a response
-// with the wanted status. The error descriptions never include the response of Keystone,
-// which may echo the password or a token.
-func exchange(client *http.Client, req *http.Request, want int) (http.Header, []byte, error) {
+// with the wanted status; unauthorized is the error of a 401. The error descriptions never
+// include the response of Keystone, which may echo the password or a token.
+func exchange(client *http.Client, req *http.Request, want int, unauthorized error) (http.Header, []byte, error) {
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, nil, requestError(err)
@@ -42,7 +45,7 @@ func exchange(client *http.Client, req *http.Request, want int) (http.Header, []
 	defer resp.Body.Close()
 
 	if resp.StatusCode != want {
-		return nil, nil, statusError(resp.StatusCode)
+		return nil, nil, statusError(resp.StatusCode, unauthorized)
 	}
 
 	raw, err := io.ReadAll(resp.Body)
@@ -52,11 +55,11 @@ func exchange(client *http.Client, req *http.Request, want int) (http.Header, []
 	return resp.Header, raw, nil
 }
 
-func statusError(statusCode int) error {
+func statusError(statusCode int, unauthorized error) error {
 	sentinel := httpstatus.Sentinel(statusCode)
 	switch statusCode {
 	case http.StatusUnauthorized:
-		sentinel = secretsmanagererrors.ErrInvalidCredentials
+		sentinel = unauthorized
 	case http.StatusNotFound:
 		// Not ErrNotFoundStatusText: a wrong Keystone URL must not read as a missing secret.
 		sentinel = secretsmanagererrors.ErrUnexpectedResponse

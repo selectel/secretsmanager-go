@@ -111,7 +111,7 @@ func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	header, raw, err := exchange(a.client, req, http.StatusCreated)
+	header, raw, err := exchange(a.client, req, http.StatusCreated, secretsmanagererrors.ErrInvalidCredentials)
 	if err != nil {
 		return nil, err
 	}

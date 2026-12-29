@@ -16,7 +16,8 @@ var (
 	// authentication methods or ServiceUserCredentials lacks a required field.
 	ErrClientNoAuthOpts = errors.New("CLIENT_NO_AUTH_METHOD")
 	// ErrAuthTokenUnathorized means that the API rejected the token of a request.
-	// With ServiceUserCredentials it is returned after one repeat with a new token.
+	// With ServiceUserCredentials it is returned after one repeat with a new token. With a ready
+	// token Keystone may reject it too, when the client asks for the catalog.
 	ErrAuthTokenUnathorized = errors.New("AUTH_TOKEN_UNAUTHORIZED")
 	// ErrInvalidCredentials means that Keystone rejected the credentials
 	// of a service user (401) when a request needed a token.

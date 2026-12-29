@@ -119,7 +119,7 @@ type CertsSuite struct {
 // Make sure that same HTTPClient is set in both
 // service & service mock before each test.
 func (suite *CertsSuite) SetupTest() {
-	auth, err := auth.NewKeystoneTokenAuth("dummy")
+	auth, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 	suite.Require().NoError(err)
 
 	httpClient := &http.Client{Timeout: 10 * time.Second}
@@ -601,7 +601,7 @@ func TestIDIsEscapedInPath(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			a, err := auth.NewKeystoneTokenAuth("dummy")
+			a, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 			require.NoError(t, err)
 			svc := certs.New(srv.URL+"/certificate-manager/", httpclient.New(a, srv.Client()))
 

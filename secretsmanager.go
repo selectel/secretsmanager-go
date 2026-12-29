@@ -12,16 +12,8 @@ import (
 	"github.com/selectel/secretsmanager-go/service/secrets"
 )
 
-const (
-	// URL for working with secrets.
-	defaultAPIURLSecrets = "https://cloud.api.selcloud.ru/secrets-manager/" //nolint:gosec
-
-	// URL for working with certificates.
-	defaultAPIURLUserCertificates = "https://cloud.api.selcloud.ru/certificate-manager/"
-
-	// Keystone URL that issues tokens for a service user.
-	defaultAuthURL = "https://cloud.api.selcloud.ru/identity/v3"
-)
+// Keystone URL that issues tokens and knows the addresses of the services.
+const defaultAuthURL = "https://cloud.api.selcloud.ru/identity/v3"
 
 // Client — implements operations to work with the Secrets Manager API.
 type Client struct {
@@ -42,12 +34,14 @@ type ServiceUserCredentials struct {
 }
 
 // AuthOpts is a helper structure used during client initialization.
-// Exactly one of the authentication methods must be set.
+// Exactly one of the authentication methods must be set. With both of them the addresses
+// of the APIs are taken from the Keystone catalog, unless they are set by the options.
 type AuthOpts struct {
-	// KeystoneToken is a ready token, the client cannot renew it.
+	// KeystoneToken is a ready token, the client cannot renew it. It must be scoped to a project,
+	// otherwise it has no catalog and both WithCustomURLSecrets and WithCustomURLCertificates
+	// are needed.
 	KeystoneToken string
-	// ServiceUserCredentials makes the client issue tokens itself and take the addresses
-	// of the services from the Keystone catalog.
+	// ServiceUserCredentials makes the client issue tokens itself.
 	ServiceUserCredentials *ServiceUserCredentials
 }
 
@@ -66,21 +60,19 @@ func WithAuthURL(url string) ClientOption {
 	}
 }
 
-// WithCustomURLSecrets sets the URL of the secrets API instead of the one
-// from the Keystone catalog (ServiceUserCredentials) or the default one (KeystoneToken).
-// With ServiceUserCredentials an empty URL is the same as no option: the catalog is used.
+// WithCustomURLSecrets sets the URL of the secrets API instead of the one from the Keystone catalog.
+// An empty URL is the same as no option.
 func WithCustomURLSecrets(url string) ClientOption {
 	return func(c *Client) {
-		c.cfg.customURLSecrets = &url
+		c.cfg.customURLSecrets = url
 	}
 }
 
 // WithCustomURLCertificates sets the URL of the certificates API instead of the one
-// from the Keystone catalog (ServiceUserCredentials) or the default one (KeystoneToken).
-// With ServiceUserCredentials an empty URL is the same as no option: the catalog is used.
+// from the Keystone catalog. An empty URL is the same as no option.
 func WithCustomURLCertificates(url string) ClientOption {
 	return func(c *Client) {
-		c.cfg.customURLCertificates = &url
+		c.cfg.customURLCertificates = url
 	}
 }
 
@@ -100,7 +92,7 @@ type RetryPolicy struct {
 	Interval time.Duration
 }
 
-// WithRetryPolicy makes the client repeat token and API requests that failed with a transient
+// WithRetryPolicy makes the client repeat Keystone and API requests that failed with a transient
 // error: throttling, a server error or a network error, except certificate errors and any TLS alert
 // sent by the server. A POST or PATCH API request is repeated only when it is throttled. There are
 // no such retries without this option.
@@ -113,24 +105,14 @@ func WithRetryPolicy(policy RetryPolicy) ClientOption {
 type config struct {
 	retryPolicy RetryPolicy
 
-	// Keystone URL set by the option, empty if not set.
-	authURL string
-
-	// URLs set by the options, nil if not set.
-	customURLSecrets      *string
-	customURLCertificates *string
+	// URLs set by the options, empty if not set.
+	authURL               string
+	customURLSecrets      string
+	customURLCertificates string
 
 	// AuthOpts contains data to authenticate against Selectel Secrets Manager API.
 	authOpts         *AuthOpts
 	customHTTPClient *http.Client
-}
-
-// apiURL returns the custom URL if it is set and the fallback otherwise.
-func apiURL(custom *string, fallback string) string {
-	if custom != nil {
-		return *custom
-	}
-	return fallback
 }
 
 func New(options ...ClientOption) (*Client, error) {
@@ -150,7 +132,7 @@ func New(options ...ClientOption) (*Client, error) {
 		}
 	}
 
-	// Tokens of a service user are requested with the same HTTP client as the API.
+	// Keystone requests are sent with the same HTTP client as the API.
 	client := cl.cfg.customHTTPClient
 	if client == nil {
 		client = httpclient.NewDefaultClient()
@@ -167,15 +149,9 @@ func New(options ...ClientOption) (*Client, error) {
 	httpClient := httpclient.New(auth, client)
 	httpClient.Retry = retry.Policy(cl.cfg.retryPolicy)
 
-	fallbackSecrets, fallbackCertificates := defaultAPIURLSecrets, defaultAPIURLUserCertificates
-	if cl.cfg.authOpts.ServiceUserCredentials != nil {
-		// An empty URL is looked up in the catalog when a request is made.
-		httpClient.URLsFromCatalog = true
-		fallbackSecrets, fallbackCertificates = "", ""
-	}
-
-	cl.Secrets = secrets.New(apiURL(cl.cfg.customURLSecrets, fallbackSecrets), httpClient)
-	cl.Certificates = certs.New(apiURL(cl.cfg.customURLCertificates, fallbackCertificates), httpClient)
+	// An empty URL is looked up in the Keystone catalog when a request is made.
+	cl.Secrets = secrets.New(cl.cfg.customURLSecrets, httpClient)
+	cl.Certificates = certs.New(cl.cfg.customURLCertificates, httpClient)
 
 	return cl, nil
 }
@@ -202,7 +178,7 @@ func newAuth(authOpts *AuthOpts, authURL string, httpClient *http.Client) (auth.
 
 	var authType auth.Type
 	if len(authOpts.KeystoneToken) > 0 {
-		ksta, err := auth.NewKeystoneTokenAuth(authOpts.KeystoneToken)
+		ksta, err := auth.NewKeystoneTokenAuth(authOpts.KeystoneToken, authURL, httpClient)
 		if err != nil {
 			return nil, secretsmanagererrors.Error{
 				Err:  err,

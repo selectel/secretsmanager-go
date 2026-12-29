@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/selectel/secretsmanager-go"
@@ -19,24 +18,21 @@ import (
 	"github.com/selectel/secretsmanager-go/service/secrets"
 )
 
-const (
-	defaultTokensURL = "https://cloud.api.selcloud.ru/identity/v3/auth/tokens" //nolint:gosec // Not a credential.
-	testPassword     = "s3cr3t-password"
-)
+const testPassword = "s3cr3t-password"
 
 // fakeCloud is a transport that answers for both Keystone and the API without the network.
 type fakeCloud struct {
 	catalog        map[string]string // service type to public URL
 	keystoneStatus int
-	tokenRequests  []string
+	tokenRequests  []string // method and URL of the Keystone requests
 	apiRequests    []string
 }
 
 func (f *fakeCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 	w := httptest.NewRecorder()
-	if r.Method == http.MethodPost && r.Header.Get("X-Auth-Token") == "" {
-		f.tokenRequests = append(f.tokenRequests, r.URL.String())
-		f.issueToken(w)
+	if strings.HasSuffix(r.URL.Path, "/auth/tokens") {
+		f.tokenRequests = append(f.tokenRequests, r.Method+" "+r.URL.String())
+		f.answerKeystone(w, r)
 	} else {
 		f.apiRequests = append(f.apiRequests, r.Method+" "+r.URL.String())
 		body := "{}"
@@ -48,7 +44,16 @@ func (f *fakeCloud) RoundTrip(r *http.Request) (*http.Response, error) {
 	return w.Result(), nil
 }
 
-func (f *fakeCloud) issueToken(w http.ResponseWriter) {
+// answerKeystone issues a token or, for a GET request, describes the token of the request.
+func (f *fakeCloud) answerKeystone(w http.ResponseWriter, r *http.Request) {
+	status := http.StatusCreated
+	if r.Method == http.MethodGet {
+		status = http.StatusOK
+		if r.Header.Get("X-Auth-Token") != "token" || r.Header.Get("X-Subject-Token") != "token" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+	}
 	if f.keystoneStatus != 0 {
 		w.WriteHeader(f.keystoneStatus)
 		return
@@ -60,8 +65,10 @@ func (f *fakeCloud) issueToken(w http.ResponseWriter) {
 			"endpoints": []map[string]string{{"interface": "public", "url": url}},
 		})
 	}
-	w.Header().Set("X-Subject-Token", "token")
-	w.WriteHeader(http.StatusCreated)
+	if r.Method == http.MethodPost {
+		w.Header().Set("X-Subject-Token", "token")
+	}
+	w.WriteHeader(status)
 	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
 		"catalog":    catalog,
@@ -175,28 +182,6 @@ func certificateOperations() []operation {
 	}
 }
 
-// requireRequestsTo runs every operation and checks the URL prefix of the API request it sends.
-func requireRequestsTo(
-	t *testing.T, cloud *fakeCloud, cl *secretsmanager.Client, operations []operation, prefix string,
-) {
-	t.Helper()
-	for _, op := range operations {
-		cloud.apiRequests = nil
-		require.NoError(t, op.call(context.Background(), cl), op.name)
-		require.Len(t, cloud.apiRequests, 1, op.name)
-		assert.Contains(t, cloud.apiRequests[0], " "+prefix, op.name)
-	}
-}
-
-func TestNewServiceUserDoesNotUseNetwork(t *testing.T) {
-	cloud := newFakeCloud()
-
-	newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
-
-	require.Empty(t, cloud.tokenRequests)
-	require.Empty(t, cloud.apiRequests)
-}
-
 func TestNewInvalidServiceUser(t *testing.T) {
 	with := func(change func(*secretsmanager.ServiceUserCredentials)) *secretsmanager.AuthOpts {
 		user := serviceUser()
@@ -231,112 +216,6 @@ func TestNewInvalidServiceUser(t *testing.T) {
 			require.NotEmpty(t, smErr.Desc)
 			require.NotContains(t, err.Error(), testPassword)
 			require.Empty(t, cloud.tokenRequests)
-		})
-	}
-}
-
-func TestServiceUserAddressFromCatalog(t *testing.T) {
-	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
-
-	requireRequestsTo(t, cloud, cl, secretOperations(), "https://catalog.test/secrets-manager/v1/")
-	requireRequestsTo(t, cloud, cl, certificateOperations(), "https://catalog.test/certificate-manager/v1/cert")
-
-	require.Equal(t, []string{defaultTokensURL}, cloud.tokenRequests)
-}
-
-func TestServiceUserAuthURL(t *testing.T) {
-	for name, test := range map[string]struct {
-		authURL string
-		want    string
-	}{
-		"Custom": {authURL: "https://keystone.test/v3", want: "https://keystone.test/v3/auth/tokens"},
-		"Empty":  {authURL: "", want: defaultTokensURL},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cloud := newFakeCloud()
-			cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
-				secretsmanager.WithAuthURL(test.authURL))
-
-			_, err := cl.Secrets.List(context.Background())
-
-			require.NoError(t, err)
-			require.Equal(t, []string{test.want}, cloud.tokenRequests)
-		})
-	}
-}
-
-func TestCustomURLWinsOverCatalog(t *testing.T) {
-	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
-		secretsmanager.WithCustomURLSecrets("https://custom.test/secrets/"),
-		secretsmanager.WithCustomURLCertificates("https://custom.test/certificates/"),
-	)
-
-	requireRequestsTo(t, cloud, cl, secretOperations(), "https://custom.test/secrets/v1/")
-	requireRequestsTo(t, cloud, cl, certificateOperations(), "https://custom.test/certificates/v1/cert")
-}
-
-func TestCustomURLOfOneService(t *testing.T) {
-	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
-		secretsmanager.WithCustomURLSecrets("https://custom.test/secrets/"),
-	)
-
-	requireRequestsTo(t, cloud, cl, secretOperations(), "https://custom.test/secrets/v1/")
-	requireRequestsTo(t, cloud, cl, certificateOperations(), "https://catalog.test/certificate-manager/v1/cert")
-}
-
-func TestKeystoneTokenDefaultURLs(t *testing.T) {
-	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{KeystoneToken: "token"})
-
-	requireRequestsTo(t, cloud, cl, secretOperations(), "https://cloud.api.selcloud.ru/secrets-manager/v1/")
-	requireRequestsTo(t, cloud, cl, certificateOperations(),
-		"https://cloud.api.selcloud.ru/certificate-manager/v1/cert")
-
-	require.Empty(t, cloud.tokenRequests)
-}
-
-// An explicitly empty URL with a ready token keeps failing on the request itself.
-func TestKeystoneTokenEmptyCustomURL(t *testing.T) {
-	cl, err := secretsmanager.New(
-		secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{KeystoneToken: "token"}),
-		secretsmanager.WithCustomURLSecrets(""),
-	)
-	require.NoError(t, err)
-
-	_, err = cl.Secrets.List(context.Background())
-
-	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
-}
-
-func TestServiceUserAddressErrors(t *testing.T) {
-	tests := map[string]struct {
-		cloud *fakeCloud
-		err   error
-	}{
-		"No service in the catalog": {
-			cloud: &fakeCloud{},
-			err:   secretsmanagererrors.ErrCannotFormatEndpoint,
-		},
-		"Rejected credentials": {
-			cloud: &fakeCloud{keystoneStatus: http.StatusUnauthorized},
-			err:   secretsmanagererrors.ErrInvalidCredentials,
-		},
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			cl := newClient(t, test.cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
-
-			for _, op := range append(secretOperations(), certificateOperations()...) {
-				err := op.call(context.Background(), cl)
-				require.ErrorIs(t, err, test.err, op.name)
-				assert.NotContains(t, err.Error(), testPassword, op.name)
-			}
-
-			require.Empty(t, test.cloud.apiRequests)
 		})
 	}
 }

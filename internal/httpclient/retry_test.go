@@ -207,7 +207,7 @@ func TestDoRequestRepeatsARejectedTokenOnce(t *testing.T) {
 }
 
 func TestDoRequestDoesNotRepeatAStaticToken(t *testing.T) {
-	a, err := auth.NewKeystoneTokenAuth("static")
+	a, err := auth.NewKeystoneTokenAuth("static", "", nil)
 	require.NoError(t, err)
 	api := &scriptedAPI{answers: []answer{unauthorized, success}}
 
@@ -278,24 +278,21 @@ func TestServiceURL(t *testing.T) {
 
 	tests := map[string]struct {
 		configured  string
-		fromCatalog bool
 		lookupErrs  []error
 		want        string
 		wantLookups int
 		expErr      error
 	}{
-		"Configured URL":           {"http://own.test/", true, nil, "http://own.test/", 0, nil},
-		"No catalog to look in":    {"", false, nil, "", 0, nil},
-		"From the catalog":         {"", true, nil, "http://catalog.test/", 1, nil},
-		"Lookup is repeated":       {"", true, []error{unavailable}, "http://catalog.test/", 2, nil},
-		"Lookup retries are spent": {"", true, []error{unavailable, unavailable, unavailable}, "", 3, unavailable.Err},
-		"Lookup fails for good":    {"", true, []error{missing}, "", 1, missing.Err},
+		"Configured URL":           {"http://own.test/", nil, "http://own.test/", 0, nil},
+		"From the catalog":         {"", nil, "http://catalog.test/", 1, nil},
+		"Lookup is repeated":       {"", []error{unavailable}, "http://catalog.test/", 2, nil},
+		"Lookup retries are spent": {"", []error{unavailable, unavailable, unavailable}, "", 3, unavailable.Err},
+		"Lookup fails for good":    {"", []error{missing}, "", 1, missing.Err},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			a := &renewableAuth{endpoint: "http://catalog.test/", endpointErrs: test.lookupErrs}
 			cl := newClient(a, &scriptedAPI{})
-			cl.URLsFromCatalog = test.fromCatalog
 
 			got, err := cl.ServiceURL(context.Background(), test.configured, "secrets-manager")
 

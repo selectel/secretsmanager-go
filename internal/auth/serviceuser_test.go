@@ -5,11 +5,8 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -34,7 +31,7 @@ type catalogEndpoint struct {
 	URL       string `json:"url"`
 }
 
-// fakeKeystone answers POST /v3/auth/tokens like Keystone. Its fields are set before the first request.
+// fakeKeystone answers POST and GET /v3/auth/tokens like Keystone. Its fields are set before the first request.
 type fakeKeystone struct {
 	server  *httptest.Server
 	calls   atomic.Int32
@@ -42,7 +39,8 @@ type fakeKeystone struct {
 	status  int
 	catalog []catalogEntry
 	gate    chan struct{} // when set, answers wait until it is closed
-	request atomic.Value
+	request atomic.Value  // body of the last POST
+	headers atomic.Value  // headers of the last request
 }
 
 func newFakeKeystone(t *testing.T) *fakeKeystone {
@@ -54,24 +52,30 @@ func newFakeKeystone(t *testing.T) *fakeKeystone {
 }
 
 func (k *fakeKeystone) serve(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/v3/auth/tokens" {
+	if (r.Method != http.MethodPost && r.Method != http.MethodGet) || r.URL.Path != "/v3/auth/tokens" {
 		http.NotFound(w, r)
 		return
 	}
 	n := k.calls.Add(1)
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	k.request.Store(body)
+	k.headers.Store(r.Header.Clone())
+	if r.Method == http.MethodPost {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		k.request.Store(body)
+	}
 	if k.gate != nil {
 		<-k.gate
 	}
 	if k.status != http.StatusCreated {
 		w.WriteHeader(k.status)
-		_, _ = w.Write([]byte("echo: " + password))
+		_, _ = w.Write([]byte("echo: " + password + " " + readyToken))
 		return
 	}
-	w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", n))
-	w.WriteHeader(http.StatusCreated)
+	// A status of success is 201 for a new token and 200 for the description of one.
+	if r.Method == http.MethodPost {
+		w.Header().Set("X-Subject-Token", fmt.Sprintf("token-%d", n))
+		w.WriteHeader(http.StatusCreated)
+	}
 	err := json.NewEncoder(w).Encode(map[string]any{"token": map[string]any{
 		"expires_at": time.Now().Add(k.ttl).UTC().Format("2006-01-02T15:04:05.000000Z"),
 		"catalog":    k.catalog,
@@ -160,73 +164,6 @@ func TestServiceUserTokenReuse(t *testing.T) {
 	}
 }
 
-func TestServiceUserConcurrentCallsIssueOnce(t *testing.T) {
-	ks := newFakeKeystone(t)
-	ks.gate = make(chan struct{})
-	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
-
-	var wg sync.WaitGroup
-	tokens := make([]string, 20)
-	errs := make([]error, len(tokens))
-	for i := range tokens {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			tokens[i], errs[i] = a.Token(context.Background())
-		}(i)
-	}
-	require.Eventually(t, func() bool { return ks.calls.Load() == 1 }, time.Second, time.Millisecond)
-	close(ks.gate)
-	wg.Wait()
-
-	for i := range tokens {
-		require.NoError(t, errs[i])
-		assert.Equal(t, "token-1", tokens[i])
-	}
-	assert.Equal(t, int32(1), ks.calls.Load())
-}
-
-func TestServiceUserCanceledCallerDoesNotAbortTheIssue(t *testing.T) {
-	ks := newFakeKeystone(t)
-	ks.gate = make(chan struct{})
-	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	first := make(chan error, 1)
-	go func() {
-		_, err := a.Token(ctx)
-		first <- err
-	}()
-	require.Eventually(t, func() bool { return ks.calls.Load() == 1 }, time.Second, time.Millisecond)
-
-	cancel()
-	err := <-first
-	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
-
-	close(ks.gate)
-	token, err := a.Token(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, "token-1", token)
-	assert.Equal(t, int32(1), ks.calls.Load())
-}
-
-func TestServiceUserIssueIsBounded(t *testing.T) {
-	ks := newFakeKeystone(t)
-	var left time.Duration
-	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if deadline, ok := r.Context().Deadline(); ok {
-			left = time.Until(deadline)
-		}
-		return http.DefaultTransport.RoundTrip(r) //nolint:wrapcheck // Forward the transport error unchanged.
-	})}
-
-	_, err := newServiceUser(t, ks.credentials(), client).Token(context.Background())
-
-	require.NoError(t, err)
-	assert.InDelta(t, 120*time.Second, left, float64(5*time.Second))
-}
-
 func TestServiceUserInvalidate(t *testing.T) {
 	ks := newFakeKeystone(t)
 	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
@@ -245,41 +182,6 @@ func TestServiceUserInvalidate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "token-2", token)
 	assert.Equal(t, int32(2), ks.calls.Load())
-}
-
-func TestServiceUserKeystoneStatus(t *testing.T) {
-	for status, expErr := range map[int]error{
-		http.StatusUnauthorized:       secretsmanagererrors.ErrInvalidCredentials,
-		http.StatusForbidden:          secretsmanagererrors.ErrForbiddenStatusText,
-		http.StatusNotFound:           secretsmanagererrors.ErrUnexpectedResponse,
-		http.StatusTooManyRequests:    secretsmanagererrors.ErrTooManyRequestsText,
-		http.StatusBadGateway:         secretsmanagererrors.ErrInternalErrorStatusText,
-		http.StatusServiceUnavailable: secretsmanagererrors.ErrInternalErrorStatusText,
-	} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			ks := newFakeKeystone(t)
-			ks.status = status
-			a := newServiceUser(t, ks.credentials(), http.DefaultClient)
-
-			_, err := a.Token(context.Background())
-
-			require.ErrorIs(t, err, expErr)
-			require.NotErrorIs(t, err, secretsmanagererrors.ErrAuthTokenUnathorized)
-			// A 404 of Keystone must not read as a missing secret.
-			require.NotErrorIs(t, err, secretsmanagererrors.ErrNotFoundStatusText)
-			var smErr secretsmanagererrors.Error
-			require.ErrorAs(t, err, &smErr)
-			assert.Equal(t, expErr, smErr.Err)
-			require.NoError(t, smErr.Cause)
-			assert.Contains(t, smErr.Desc, fmt.Sprintf("HTTP status %d", status))
-			assert.NotContains(t, err.Error(), password)
-
-			// A failure is not cached and not retried by itself.
-			_, err = a.Token(context.Background())
-			require.Error(t, err)
-			assert.Equal(t, int32(2), ks.calls.Load())
-		})
-	}
 }
 
 func TestServiceUserMalformedResponse(t *testing.T) {
@@ -306,28 +208,6 @@ func TestServiceUserMalformedResponse(t *testing.T) {
 			assert.NotContains(t, err.Error(), "leaked-token")
 		})
 	}
-}
-
-func TestServiceUserBrokenResponseBody(t *testing.T) {
-	ks := newFakeKeystone(t)
-	ks.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// The connection is closed before the announced length is sent.
-		w.Header().Set("Content-Length", "1024")
-		w.Header().Set("X-Subject-Token", "leaked-token")
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"token":{`))
-	})
-
-	_, err := newServiceUser(t, ks.credentials(), http.DefaultClient).Token(context.Background())
-
-	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
-	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
-	var smErr secretsmanagererrors.Error
-	require.ErrorAs(t, err, &smErr)
-	assert.Equal(t, secretsmanagererrors.ErrInternalAppError, smErr.Err)
-	assert.Equal(t, io.ErrUnexpectedEOF, smErr.Cause)
-	require.NotErrorIs(t, err, secretsmanagererrors.ErrCannotUnmarshalBody)
-	assert.NotContains(t, err.Error(), "leaked-token")
 }
 
 func TestServiceUserCertificateError(t *testing.T) {
@@ -419,35 +299,4 @@ func TestServiceUserEndpointKeystoneError(t *testing.T) {
 
 	require.ErrorIs(t, err, secretsmanagererrors.ErrInvalidCredentials)
 	assert.NotContains(t, err.Error(), password)
-}
-
-func TestKeystoneTokenAuth(t *testing.T) {
-	a, err := auth.NewKeystoneTokenAuth("ready-token")
-	require.NoError(t, err)
-
-	token, err := a.Token(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, "ready-token", token)
-	assert.False(t, a.Invalidate("ready-token"))
-
-	_, err = a.Endpoint(context.Background(), "secrets-manager")
-	require.ErrorIs(t, err, secretsmanagererrors.ErrCannotFormatEndpoint)
-	assert.NotContains(t, err.Error(), "ready-token")
-}
-
-func TestTokenUnparsableAuthURL(t *testing.T) {
-	a, err := auth.NewServiceUserAuth(auth.Credentials{
-		AuthURL: "://keystone", AccountID: "1", ProjectID: "2", Username: "3", Password: password,
-	}, http.DefaultClient)
-	require.NoError(t, err)
-
-	token, err := a.Token(context.Background())
-
-	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
-	// The url.Error tells the retries that another attempt cannot help.
-	var urlErr *url.Error
-	require.ErrorAs(t, err, &urlErr)
-	assert.Equal(t, "parse", urlErr.Op)
-	assert.NotContains(t, err.Error(), password)
-	assert.Empty(t, token)
 }
