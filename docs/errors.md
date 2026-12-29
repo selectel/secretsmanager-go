@@ -18,9 +18,9 @@ Other failures of a Keystone request are reported with the same errors as failur
 `ErrTooManyRequestsText` or `ErrInternalErrorStatusText`, and their description starts with `keystone:`.
 The exception is 404, which is reported as `ErrUnexpectedResponse`, see below.
 
-`ErrCannotFormatEndpoint` means that the Keystone catalog has no single public URL of the service, for
-example because the ready token is not scoped to a project. Set the URL with `WithCustomURLSecrets` or
-`WithCustomURLCertificates`.
+`ErrCannotFormatEndpoint` means that the Keystone catalog has no single public URL of the service.
+If you use a ready token, first check that it is scoped to a project: a token without a project has no
+catalog. Otherwise set the URL with `WithCustomURLSecrets` or `WithCustomURLCertificates`.
 
 ## Unexpected responses
 

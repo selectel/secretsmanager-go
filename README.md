@@ -29,7 +29,7 @@ Exactly one of them must be set in `AuthOpts`:
 | API addresses | Taken from the Keystone service catalog | Taken from the Keystone service catalog |
 
 The token in `KeystoneToken` must be scoped to a project. A token without a project has no catalog,
-then set both `WithCustomURLSecrets` and `WithCustomURLCertificates`.
+and a custom URL does not help: the secrets API rejects such a token.
 
 ### Service user
 

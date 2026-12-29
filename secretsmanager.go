@@ -37,9 +37,8 @@ type ServiceUserCredentials struct {
 // Exactly one of the authentication methods must be set. With both of them the addresses
 // of the APIs are taken from the Keystone catalog, unless they are set by the options.
 type AuthOpts struct {
-	// KeystoneToken is a ready token, the client cannot renew it. It must be scoped to a project,
-	// otherwise it has no catalog and both WithCustomURLSecrets and WithCustomURLCertificates
-	// are needed.
+	// KeystoneToken is a ready token, the client cannot renew it. It must be scoped to a project:
+	// a token without a project has no catalog, and the secrets API rejects it even with a custom URL.
 	KeystoneToken string
 	// ServiceUserCredentials makes the client issue tokens itself.
 	ServiceUserCredentials *ServiceUserCredentials
