@@ -26,7 +26,10 @@ Exactly one of them must be set in `AuthOpts`:
 |---|---|---|
 | What you pass | Credentials of a service user | A ready [Keystone Token](https://developers.selectel.com/docs/control-panel/authorization/#keystone-token) |
 | Token | Issued and renewed by the client | Used as is, the client cannot renew it |
-| API addresses | Taken from the Keystone service catalog | Default ones |
+| API addresses | Taken from the Keystone service catalog | Taken from the Keystone service catalog |
+
+The token in `KeystoneToken` must be scoped to a project. A token without a project has no catalog,
+then set both `WithCustomURLSecrets` and `WithCustomURLCertificates`.
 
 ### Service user
 
@@ -46,21 +49,23 @@ cl, err := secretsmanager.New(
 - The client issues a project scoped token on the first request, shares it between requests
   and renews it 5 minutes before it expires.
 - If the API rejects the token, the client gets a new one and repeats the request once.
-- `WithAuthURL` sets the Keystone URL, `https://cloud.api.selcloud.ru/identity/v3` is used by default.
 
 A full program is in [📄 examples/list-with-service-user](./examples/list-with-service-user/main.go).
 
 ### API addresses
 
-The address of each API is chosen in this order:
+The address of each API is chosen in the same way for both authentication methods:
 
-1. The URL set with `WithCustomURLSecrets` or `WithCustomURLCertificates`.
-2. With `ServiceUserCredentials`: the public URL of the `secrets-manager` or `certificate-manager`
-   service in the Keystone catalog. If the catalog has no such URL or has different ones, requests
-   fail with `ErrCannotFormatEndpoint`, then set the URL with the option. An empty custom URL also
-   means "take it from the catalog".
-3. With `KeystoneToken`: the default URL, `https://cloud.api.selcloud.ru/secrets-manager/`
-   or `https://cloud.api.selcloud.ru/certificate-manager/`.
+1. The URL set with `WithCustomURLSecrets` or `WithCustomURLCertificates`, if it is not empty.
+2. Otherwise the public URL of the `secrets-manager` or `certificate-manager` service in the
+   Keystone catalog. If the catalog has no such URL or has different ones, requests fail with
+   `ErrCannotFormatEndpoint`, then set the URL with the option.
+
+With `ServiceUserCredentials` the catalog comes with the token. With `KeystoneToken` the client asks
+Keystone for it once, when it first needs an address, and keeps it while the client lives. If both
+custom URLs are set, the client does not ask Keystone about a ready token.
+
+Keystone is at `https://cloud.api.selcloud.ru/identity/v3`, `WithAuthURL` sets another URL.
 
 ### Retries
 
@@ -70,7 +75,7 @@ There are no retries after transient errors by default. Turn them on with `WithR
 secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interval: time.Second})
 ```
 
-- Token and API requests are repeated on throttling (429), server errors (5xx) and network errors.
+- Keystone and API requests are repeated on throttling (429), server errors (5xx) and network errors.
 - Certificate errors and TLS alerts sent by the server are not retried.
 - `POST` and `PATCH` API requests may apply a change twice, so they are repeated only when
   throttled (429).
@@ -96,7 +101,7 @@ import (
 	"github.com/selectel/secretsmanager-go"
 )
 
-// Setting Up your project KeystoneToken
+// Setting Up your project KeystoneToken, it must be scoped to a project
 const KeystoneToken = "gAAAAAB..."
 
 func main() {

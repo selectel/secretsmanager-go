@@ -10,15 +10,23 @@ Any of these can be handled as a special type [secretsmanagererrors.Error](../se
 Each error is described in the comment of its variable in the package
 [secretsmanagererrors](../secretsmanagererrors/secretsmanagererrors.go).
 
-Other failures of a token request are reported with the same errors as failures of the API, for example
+The client asks Keystone for a token of a service user or, with `KeystoneToken`, for the catalog of
+the ready token. If Keystone answers 401, the error is `ErrInvalidCredentials` for a service user and
+`ErrAuthTokenUnathorized` for a ready token.
+
+Other failures of a Keystone request are reported with the same errors as failures of the API, for example
 `ErrTooManyRequestsText` or `ErrInternalErrorStatusText`, and their description starts with `keystone:`.
 The exception is 404, which is reported as `ErrUnexpectedResponse`, see below.
+
+`ErrCannotFormatEndpoint` means that the Keystone catalog has no single public URL of the service, for
+example because the ready token is not scoped to a project. Set the URL with `WithCustomURLSecrets` or
+`WithCustomURLCertificates`.
 
 ## Unexpected responses
 
 `ErrUnexpectedResponse` means that the response is not an answer of the Secrets Manager API in its format:
 
-- Keystone answered a token request with 404, for example because of a wrong URL in `WithAuthURL`. This error
+- Keystone answered a request with 404, for example because of a wrong URL in `WithAuthURL`. This error
   is not `ErrNotFoundStatusText`.
 - A failed API request got a body that is not an error of the API, for example a plain text or empty
   response of a gateway. `Err` of such an error is the sentinel of the HTTP status, such as
@@ -42,7 +50,7 @@ compared with `==` or used in a `switch`. The optional `Cause` holds what else i
 | Failure | `Err` | `Cause` |
 |---|---|---|
 | A response that is not an error of the API | The sentinel of the HTTP status | `ErrUnexpectedResponse` |
-| A token request got no response or could not read it | `ErrInternalAppError` | The network error |
+| A Keystone request got no response or could not read it | `ErrInternalAppError` | The network error |
 
 `errors.Is` and `errors.As` look at both fields, the text of the error does not include `Cause`.
 

@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	// Setting up your project KeystoneToken.
+	// Setting up your project KeystoneToken. It must be scoped to a project.
 	tk := "gAAAAAB..."
 
 	// Setting Up Client.

@@ -32,7 +32,7 @@ import (
 >		Password:  os.Getenv("SELECTEL_PASSWORD"),
 >	}
 >
->	// Setting Up Client. It issues tokens itself and takes API addresses from the Keystone catalog.
+>	// Setting Up Client. It issues tokens itself.
 >	cl, err := secretsmanager.New(
 >		secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: user}),
 >		secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interval: time.Second}),
