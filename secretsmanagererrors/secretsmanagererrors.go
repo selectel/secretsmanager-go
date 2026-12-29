@@ -12,9 +12,14 @@ const (
 
 var (
 	// Errors for Auth.
-	ErrClientNoAuthOpts     = errors.New("CLIENT_NO_AUTH_METHOD")
+	// ErrClientNoAuthOpts is returned by New when AuthOpts is empty, has both
+	// authentication methods or ServiceUserCredentials lacks a required field.
+	ErrClientNoAuthOpts = errors.New("CLIENT_NO_AUTH_METHOD")
+	// ErrAuthTokenUnathorized means that the API rejected the token of a request.
+	// With ServiceUserCredentials it is returned after one repeat with a new token.
 	ErrAuthTokenUnathorized = errors.New("AUTH_TOKEN_UNAUTHORIZED")
-	// ErrInvalidCredentials means that Keystone rejected the credentials of a service user.
+	// ErrInvalidCredentials means that Keystone rejected the credentials
+	// of a service user (401) when a request needed a token.
 	ErrInvalidCredentials = errors.New("INVALID_CREDENTIALS")
 
 	// Errors for Secrets Service.
@@ -30,13 +35,18 @@ var (
 	ErrCannotMarshalCertificateBody = errors.New("CANNOT_MARSHAL_CERT")
 
 	// SDK Common Errors.
-	ErrInternalAppError     = errors.New("INTERNAL_APP_ERROR")
-	ErrCannotDoRequest      = errors.New("CANNOT_DO_REQUEST")
+	ErrInternalAppError = errors.New("INTERNAL_APP_ERROR")
+	ErrCannotDoRequest  = errors.New("CANNOT_DO_REQUEST")
+	// ErrCannotFormatEndpoint means that the address of a request cannot be built,
+	// e.g. the Keystone catalog has no single valid public URL of the service.
 	ErrCannotFormatEndpoint = errors.New("CANNOT_FORMAT_ENDPOINT")
 	ErrCannotReadBody       = errors.New("CANNOT_READ_RESPONSE_BODY")
 	ErrCannotUnmarshalBody  = errors.New("CANNOT_UNMARSHAL_JSON")
 
 	// Errors from Backend.
+	// ErrBadRequestStatusText means that a request is incorrect. The API reports it,
+	// and so does the SDK itself: New for a RetryPolicy with a negative value
+	// and the version methods for a zero version.
 	ErrBadRequestStatusText    = errors.New("INCORRECT_REQUEST")
 	ErrInternalErrorStatusText = errors.New("INTERNAL_SERVER_ERROR")
 	ErrUnauthorizedStatusText  = errors.New("UNAUTHORIZED")
