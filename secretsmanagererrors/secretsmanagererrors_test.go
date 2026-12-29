@@ -20,8 +20,10 @@ func TestGetError(t *testing.T) {
 		"too many requests":       secretsmanagererrors.ErrTooManyRequestsText,
 		"method not allowed":      secretsmanagererrors.ErrMethodNotAllowed,
 		"unknown":                 secretsmanagererrors.ErrUnknown,
+		"unexpected response":     secretsmanagererrors.ErrUnexpectedResponse,
 		"client has no auth":      secretsmanagererrors.ErrClientNoAuthOpts,
 		"auth token unauthorized": secretsmanagererrors.ErrAuthTokenUnathorized,
+		"invalid credentials":     secretsmanagererrors.ErrInvalidCredentials,
 	}
 
 	for name, expErr := range tests {

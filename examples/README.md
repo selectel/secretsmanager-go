@@ -3,6 +3,7 @@
 > Examples that cover various scenarios using secretsmanager-go.
 > - [Secrets](#secrets) full flow of storing, managing and revoking secrets.
 > - [Certificates](#certificates) various examples how you can manage certs.
+> - [Service user](#service-user) authentication with credentials instead of a ready token.
 
 ## Client configuration
 First thing to be done is set up yor client:
@@ -17,7 +18,7 @@ import (
 )
 
 func main() {
-	// Setting up your project KeystoneToken
+	// Setting up your project KeystoneToken, it must be scoped to a project
 	tk := "gAAAAAB..."
 
 	// Setting Up Client
@@ -33,6 +34,13 @@ func main() {
 	// ...
 }
 ```
+
+### Service user
+Instead of a token you can pass the credentials of a service user, then the client issues and renews
+tokens itself. With both methods the client takes the API addresses from the Keystone catalog, so
+a ready token must be scoped to a project.
+See [📄 main.go](./list-with-service-user/main.go), it reads the credentials from the environment variables
+`SELECTEL_ACCOUNT_ID`, `SELECTEL_PROJECT_ID`, `SELECTEL_USERNAME` and `SELECTEL_PASSWORD`.
 
 ## Secrets
 > To perform any operations with secrets you have to call a `Secrets` property on client. 

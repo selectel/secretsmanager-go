@@ -11,7 +11,7 @@ func (s Service) UpdateConsumerMetadata(
 	ctx context.Context, id, consumerType, consumerRegion, consumerID string, metadata any,
 ) error {
 	endpoint, err := s.certificateEndpoint(
-		id, "consumers", url.PathEscape(consumerType), url.PathEscape(consumerRegion), url.PathEscape(consumerID),
+		ctx, id, "consumers", url.PathEscape(consumerType), url.PathEscape(consumerRegion), url.PathEscape(consumerID),
 	)
 	if err != nil {
 		return err

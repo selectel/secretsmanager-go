@@ -19,7 +19,7 @@ func (s Service) CreateVersion(
 	if err := validatePEM(request.Pem); err != nil {
 		return Certificate{}, err
 	}
-	endpoint, err := s.certificateEndpoint(id, "versions")
+	endpoint, err := s.certificateEndpoint(ctx, id, "versions")
 	if err != nil {
 		return Certificate{}, err
 	}
@@ -31,7 +31,7 @@ func (s Service) CreateVersion(
 
 // ActivateVersion makes an existing certificate version current.
 func (s Service) ActivateVersion(ctx context.Context, id string, version uint64) (Certificate, error) {
-	endpoint, err := s.versionEndpoint(id, version, "activate")
+	endpoint, err := s.versionEndpoint(ctx, id, version, "activate")
 	if err != nil {
 		return Certificate{}, err
 	}
@@ -42,7 +42,7 @@ func (s Service) ActivateVersion(ctx context.Context, id string, version uint64)
 
 // GetVersion returns a specific certificate version.
 func (s Service) GetVersion(ctx context.Context, id string, version uint64) (Certificate, error) {
-	endpoint, err := s.versionEndpoint(id, version)
+	endpoint, err := s.versionEndpoint(ctx, id, version)
 	if err != nil {
 		return Certificate{}, err
 	}
@@ -53,7 +53,7 @@ func (s Service) GetVersion(ctx context.Context, id string, version uint64) (Cer
 
 // ListVersions returns metadata for all certificate versions.
 func (s Service) ListVersions(ctx context.Context, id string) (ListVersionsResponse, error) {
-	endpoint, err := s.certificateEndpoint(id, "versions")
+	endpoint, err := s.certificateEndpoint(ctx, id, "versions")
 	if err != nil {
 		return ListVersionsResponse{}, err
 	}
@@ -80,14 +80,16 @@ func (s Service) GetVersionPKCS12Bundle(ctx context.Context, id string, version 
 }
 
 func (s Service) getVersionContent(ctx context.Context, id string, version uint64, content string) ([]byte, error) {
-	endpoint, err := s.versionEndpoint(id, version, content)
+	endpoint, err := s.versionEndpoint(ctx, id, version, content)
 	if err != nil {
 		return nil, err
 	}
 	return s.httpClient.DoRequest(ctx, http.MethodGet, endpoint, nil) //nolint:wrapcheck // DoRequest wraps errors.
 }
 
-func (s Service) versionEndpoint(id string, version uint64, suffix ...string) (string, error) {
+func (s Service) versionEndpoint(
+	ctx context.Context, id string, version uint64, suffix ...string,
+) (string, error) {
 	if version == 0 {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrBadRequestStatusText,
@@ -95,15 +97,20 @@ func (s Service) versionEndpoint(id string, version uint64, suffix ...string) (s
 		}
 	}
 	parts := append([]string{"versions", strconv.FormatUint(version, 10)}, suffix...)
-	return s.certificateEndpoint(id, parts...)
+	return s.certificateEndpoint(ctx, id, parts...)
 }
 
-func (s Service) certificateEndpoint(id string, suffix ...string) (string, error) {
+func (s Service) certificateEndpoint(ctx context.Context, id string, suffix ...string) (string, error) {
 	if err := validateID(id); err != nil {
 		return "", err
 	}
 	parts := append([]string{apiVersion, "cert", url.PathEscape(id)}, suffix...)
-	endpoint, err := url.JoinPath(s.apiURLUserCertificates, parts...)
+	baseURL, err := s.baseURL(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	endpoint, err := url.JoinPath(baseURL, parts...)
 	if err != nil {
 		return "", secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrCannotFormatEndpoint,

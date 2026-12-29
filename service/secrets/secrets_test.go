@@ -36,7 +36,7 @@ type SecretsSuite struct {
 // Make sure that same HTTPClient is set in both
 // service & service mock before each test.
 func (suite *SecretsSuite) SetupTest() {
-	auth, err := auth.NewKeystoneTokenAuth("dummy")
+	auth, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 	suite.Require().NoError(err)
 
 	httpClient := &http.Client{Timeout: 10 * time.Second}
@@ -300,7 +300,7 @@ func newRecordingService(t *testing.T, reqs *[]*http.Request, bodies *[]string) 
 	}))
 	t.Cleanup(srv.Close)
 
-	a, err := auth.NewKeystoneTokenAuth("dummy")
+	a, err := auth.NewKeystoneTokenAuth("dummy", "", nil)
 	require.NoError(t, err)
 
 	return secrets.New(srv.URL+"/secrets-manager/", httpclient.New(a, srv.Client()))
