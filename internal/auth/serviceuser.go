@@ -4,26 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
 
-	"github.com/selectel/secretsmanager-go/internal/httpstatus"
 	"github.com/selectel/secretsmanager-go/secretsmanagererrors"
 )
 
-const (
-	// tokenRefreshMargin is how long before expires_at a token stops being reused.
-	tokenRefreshMargin = 5 * time.Minute
-
-	// tokenIssueTimeout bounds a token request, which is detached from the contexts of its callers.
-	tokenIssueTimeout = 120 * time.Second
-
-	subjectTokenHeader = "X-Subject-Token"
-)
+// tokenRefreshMargin is how long before expires_at a token stops being reused.
+const tokenRefreshMargin = 5 * time.Minute
 
 // Credentials of a service user for a project scoped Keystone token.
 type Credentials struct {
@@ -48,27 +36,10 @@ func NewServiceUserAuth(creds Credentials, httpClient *http.Client) (Type, error
 	return &serviceUserAuth{creds: creds, client: httpClient}, nil
 }
 
-// session is the result of one token request. It is never modified.
-type session struct {
-	token     string
-	expiresAt time.Time
-	catalog   []catalogService
-}
-
-// flight is a token request in progress. session and err are set before done is closed.
-type flight struct {
-	done    chan struct{}
-	session *session
-	err     error
-}
-
 type serviceUserAuth struct {
-	creds  Credentials
-	client *http.Client
-
-	mu      sync.Mutex // guards the fields below
-	current *session
-	pending *flight
+	creds    Credentials
+	client   *http.Client
+	sessions sessionCache
 }
 
 func (a *serviceUserAuth) Token(ctx context.Context) (string, error) {
@@ -80,11 +51,7 @@ func (a *serviceUserAuth) Token(ctx context.Context) (string, error) {
 }
 
 func (a *serviceUserAuth) Invalidate(rejected string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.current != nil && a.current.token == rejected {
-		a.current = nil
-	}
+	a.sessions.drop(rejected)
 	// Either the rejected token is dropped or another caller has already replaced it.
 	return true
 }
@@ -97,43 +64,11 @@ func (a *serviceUserAuth) Endpoint(ctx context.Context, serviceType string) (str
 	return findEndpoint(s.catalog, serviceType)
 }
 
-// session returns the current session or waits for a new one. Only one token request
-// runs at a time, and every caller stops waiting when its own ctx is done.
+// session returns the current session or a new one if the token expires soon.
 func (a *serviceUserAuth) session(ctx context.Context) (*session, error) {
-	a.mu.Lock()
-	if a.current != nil && time.Until(a.current.expiresAt) > tokenRefreshMargin {
-		defer a.mu.Unlock()
-		return a.current, nil
-	}
-	f := a.pending
-	if f == nil {
-		f = &flight{done: make(chan struct{})}
-		a.pending = f
-		go a.run(context.WithoutCancel(ctx), f)
-	}
-	a.mu.Unlock()
-
-	select {
-	case <-f.done:
-		return f.session, f.err
-	case <-ctx.Done():
-		return nil, requestError(ctx.Err())
-	}
-}
-
-func (a *serviceUserAuth) run(ctx context.Context, f *flight) {
-	ctx, cancel := context.WithTimeout(ctx, tokenIssueTimeout)
-	defer cancel()
-
-	f.session, f.err = a.issue(ctx)
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if f.err == nil {
-		a.current = f.session
-	}
-	a.pending = nil
-	close(f.done)
+	return a.sessions.get(ctx, func(s *session) bool {
+		return time.Until(s.expiresAt) > tokenRefreshMargin
+	}, a.issue)
 }
 
 type tokenRequest struct {
@@ -158,15 +93,7 @@ type tokenRequest struct {
 	} `json:"auth"`
 }
 
-type tokenResponse struct {
-	Token struct {
-		ExpiresAt time.Time        `json:"expires_at"`
-		Catalog   []catalogService `json:"catalog"`
-	} `json:"token"`
-}
-
-// issue requests a new token. The error descriptions never include the response of Keystone,
-// which may echo the password or a token.
+// issue requests a new token.
 func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 	var body tokenRequest
 	body.Auth.Identity.Methods = []string{"password"}
@@ -178,29 +105,18 @@ func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, requestError(err)
 	}
-	tokensURL := strings.TrimRight(a.creds.AuthURL, "/") + "/auth/tokens"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokensURL, bytes.NewReader(payload))
+	req, err := newTokensRequest(ctx, http.MethodPost, a.creds.AuthURL, bytes.NewReader(payload))
 	if err != nil {
-		return nil, requestError(err)
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := a.client.Do(req)
+	header, raw, err := exchange(a.client, req, http.StatusCreated)
 	if err != nil {
-		return nil, requestError(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		return nil, statusError(resp.StatusCode)
+		return nil, err
 	}
 
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, requestError(err)
-	}
-
-	token := resp.Header.Get(subjectTokenHeader)
+	token := header.Get(subjectTokenHeader)
 	var parsed tokenResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil ||
 		token == "" || parsed.Token.ExpiresAt.IsZero() {
@@ -211,24 +127,4 @@ func (a *serviceUserAuth) issue(ctx context.Context) (*session, error) {
 	}
 
 	return &session{token: token, expiresAt: parsed.Token.ExpiresAt, catalog: parsed.Token.Catalog}, nil
-}
-
-func statusError(statusCode int) error {
-	sentinel := httpstatus.Sentinel(statusCode)
-	switch statusCode {
-	case http.StatusUnauthorized:
-		sentinel = secretsmanagererrors.ErrInvalidCredentials
-	case http.StatusNotFound:
-		// Not ErrNotFoundStatusText: a wrong AuthURL must not read as a missing secret.
-		sentinel = secretsmanagererrors.ErrUnexpectedResponse
-	}
-	return secretsmanagererrors.Error{Err: sentinel, Desc: fmt.Sprintf("keystone: HTTP status %d", statusCode)}
-}
-
-func requestError(cause error) error {
-	return secretsmanagererrors.Error{
-		Err:   secretsmanagererrors.ErrInternalAppError,
-		Desc:  "keystone: " + cause.Error(),
-		Cause: cause,
-	}
 }
