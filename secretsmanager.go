@@ -35,7 +35,6 @@ type ClientOption func(*Client)
 // ServiceUserCredentials are the credentials of a service user. The client issues
 // project scoped Keystone tokens for it and renews them before they expire.
 type ServiceUserCredentials struct {
-	AuthURL   string // Keystone URL, https://cloud.api.selcloud.ru/identity/v3 if empty.
 	AccountID string
 	ProjectID string
 	Username  string
@@ -56,6 +55,14 @@ type AuthOpts struct {
 func WithAuthOpts(authOpts *AuthOpts) ClientOption {
 	return func(c *Client) {
 		c.cfg.authOpts = authOpts
+	}
+}
+
+// WithAuthURL sets the Keystone URL instead of https://cloud.api.selcloud.ru/identity/v3.
+// An empty URL is the same as no option.
+func WithAuthURL(url string) ClientOption {
+	return func(c *Client) {
+		c.cfg.authURL = url
 	}
 }
 
@@ -106,6 +113,9 @@ func WithRetryPolicy(policy RetryPolicy) ClientOption {
 type config struct {
 	retryPolicy RetryPolicy
 
+	// Keystone URL set by the option, empty if not set.
+	authURL string
+
 	// URLs set by the options, nil if not set.
 	customURLSecrets      *string
 	customURLCertificates *string
@@ -146,7 +156,11 @@ func New(options ...ClientOption) (*Client, error) {
 		client = httpclient.NewDefaultClient()
 	}
 
-	auth, err := newAuth(cl.cfg.authOpts, client)
+	authURL := cl.cfg.authURL
+	if authURL == "" {
+		authURL = defaultAuthURL
+	}
+	auth, err := newAuth(cl.cfg.authOpts, authURL, client)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +182,7 @@ func New(options ...ClientOption) (*Client, error) {
 
 // newAuth — is a helper func, that checks if any of AuthOpts are passed into client
 // and depending on given smcl.authOpts, decide which independent supported auth.Type to set.
-func newAuth(authOpts *AuthOpts, httpClient *http.Client) (auth.Type, error) {
+func newAuth(authOpts *AuthOpts, authURL string, httpClient *http.Client) (auth.Type, error) {
 	if authOpts == nil {
 		return nil, secretsmanagererrors.Error{
 			Err:  secretsmanagererrors.ErrClientNoAuthOpts,
@@ -183,7 +197,7 @@ func newAuth(authOpts *AuthOpts, httpClient *http.Client) (auth.Type, error) {
 				Desc: "set either KeystoneToken or ServiceUserCredentials in AuthOpts, not both",
 			}
 		}
-		return newServiceUserAuth(*authOpts.ServiceUserCredentials, httpClient)
+		return newServiceUserAuth(*authOpts.ServiceUserCredentials, authURL, httpClient)
 	}
 
 	var authType auth.Type
@@ -208,11 +222,16 @@ func newAuth(authOpts *AuthOpts, httpClient *http.Client) (auth.Type, error) {
 	return authType, nil
 }
 
-func newServiceUserAuth(user ServiceUserCredentials, httpClient *http.Client) (auth.Type, error) {
-	if user.AuthURL == "" {
-		user.AuthURL = defaultAuthURL
-	}
-	authType, err := auth.NewServiceUserAuth(auth.Credentials(user), httpClient)
+func newServiceUserAuth(
+	user ServiceUserCredentials, authURL string, httpClient *http.Client,
+) (auth.Type, error) {
+	authType, err := auth.NewServiceUserAuth(auth.Credentials{
+		AuthURL:   authURL,
+		AccountID: user.AccountID,
+		ProjectID: user.ProjectID,
+		Username:  user.Username,
+		Password:  user.Password,
+	}, httpClient)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // NewServiceUserAuth already returns the SDK error.
 	}

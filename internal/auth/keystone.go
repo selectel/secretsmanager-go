@@ -58,7 +58,7 @@ func statusError(statusCode int) error {
 	case http.StatusUnauthorized:
 		sentinel = secretsmanagererrors.ErrInvalidCredentials
 	case http.StatusNotFound:
-		// Not ErrNotFoundStatusText: a wrong AuthURL must not read as a missing secret.
+		// Not ErrNotFoundStatusText: a wrong Keystone URL must not read as a missing secret.
 		sentinel = secretsmanagererrors.ErrUnexpectedResponse
 	}
 	return secretsmanagererrors.Error{Err: sentinel, Desc: fmt.Sprintf("keystone: HTTP status %d", statusCode)}

@@ -245,16 +245,25 @@ func TestServiceUserAddressFromCatalog(t *testing.T) {
 	require.Equal(t, []string{defaultTokensURL}, cloud.tokenRequests)
 }
 
-func TestServiceUserCustomAuthURL(t *testing.T) {
-	cloud := newFakeCloud()
-	user := serviceUser()
-	user.AuthURL = "https://keystone.test/v3"
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: user})
+func TestServiceUserAuthURL(t *testing.T) {
+	for name, test := range map[string]struct {
+		authURL string
+		want    string
+	}{
+		"Custom": {authURL: "https://keystone.test/v3", want: "https://keystone.test/v3/auth/tokens"},
+		"Empty":  {authURL: "", want: defaultTokensURL},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cloud := newFakeCloud()
+			cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
+				secretsmanager.WithAuthURL(test.authURL))
 
-	_, err := cl.Secrets.List(context.Background())
+			_, err := cl.Secrets.List(context.Background())
 
-	require.NoError(t, err)
-	require.Equal(t, []string{"https://keystone.test/v3/auth/tokens"}, cloud.tokenRequests)
+			require.NoError(t, err)
+			require.Equal(t, []string{test.want}, cloud.tokenRequests)
+		})
+	}
 }
 
 func TestCustomURLWinsOverCatalog(t *testing.T) {

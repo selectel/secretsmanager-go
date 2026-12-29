@@ -46,7 +46,7 @@ cl, err := secretsmanager.New(
 - The client issues a project scoped token on the first request, shares it between requests
   and renews it 5 minutes before it expires.
 - If the API rejects the token, the client gets a new one and repeats the request once.
-- `AuthURL` is optional, `https://cloud.api.selcloud.ru/identity/v3` is used by default.
+- `WithAuthURL` sets the Keystone URL, `https://cloud.api.selcloud.ru/identity/v3` is used by default.
 
 A full program is in [📄 examples/list-with-service-user](./examples/list-with-service-user/main.go).
 

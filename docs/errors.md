@@ -18,7 +18,7 @@ The exception is 404, which is reported as `ErrUnexpectedResponse`, see below.
 
 `ErrUnexpectedResponse` means that the response is not an answer of the Secrets Manager API in its format:
 
-- Keystone answered a token request with 404, for example because of a wrong `AuthURL`. This error
+- Keystone answered a token request with 404, for example because of a wrong URL in `WithAuthURL`. This error
   is not `ErrNotFoundStatusText`.
 - A failed API request got a body that is not an error of the API, for example a plain text or empty
   response of a gateway. `Err` of such an error is the sentinel of the HTTP status, such as

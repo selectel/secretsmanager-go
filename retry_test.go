@@ -168,9 +168,8 @@ func (r reply) write(w http.ResponseWriter) {
 // client returns a service user client of the fake cloud.
 func (c *flakyCloud) client(t *testing.T, options ...secretsmanager.ClientOption) *secretsmanager.Client {
 	t.Helper()
-	user := serviceUser()
-	user.AuthURL = c.server.URL + "/v3"
-	return c.clientWith(t, &secretsmanager.AuthOpts{ServiceUserCredentials: user}, options...)
+	options = append(options, secretsmanager.WithAuthURL(c.server.URL+"/v3"))
+	return c.clientWith(t, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()}, options...)
 }
 
 func (c *flakyCloud) clientWith(
@@ -433,18 +432,16 @@ func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestNoRetryOfCertificateErrors(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	user := serviceUser()
-	user.AuthURL = server.URL + "/v3"
-
 	for name, authOpts := range map[string]*secretsmanager.AuthOpts{
 		"API":      {KeystoneToken: "token"},
-		"Keystone": {ServiceUserCredentials: user},
+		"Keystone": {ServiceUserCredentials: serviceUser()},
 	} {
 		transport := &countingTransport{}
 		cl, err := secretsmanager.New(
 			secretsmanager.WithAuthOpts(authOpts),
 			secretsmanager.WithCustomHTTPClient(&http.Client{Transport: transport}),
 			secretsmanager.WithCustomURLSecrets(server.URL),
+			secretsmanager.WithAuthURL(server.URL+"/v3"),
 			withRetries(),
 		)
 		require.NoError(t, err)
@@ -491,14 +488,12 @@ func TestDoneContextStopsRetries(t *testing.T) {
 }
 
 func TestNoRetryOfUnparsableAuthURL(t *testing.T) {
-	user := serviceUser()
-	user.AuthURL = "://keystone"
-
 	for name, options := range map[string][]secretsmanager.ClientOption{
 		"catalog": nil, "custom URL": {secretsmanager.WithCustomURLSecrets("https://custom.test/")},
 	} {
 		cl, err := secretsmanager.New(append(options,
-			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: user}),
+			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()}),
+			secretsmanager.WithAuthURL("://keystone"),
 			secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: maxRetries, Interval: time.Hour}),
 		)...)
 		require.NoError(t, err)
