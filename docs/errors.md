@@ -9,10 +9,10 @@ Any of these can be handled as a special type [secretsmanagererrors.Error](../se
 
 | Error | When it is returned |
 |---|---|
-| `ErrClientNoAuthOpts` | `New`: `AuthOpts` is empty, has both methods or `ServiceUser` lacks a required field |
+| `ErrClientNoAuthOpts` | `New`: `AuthOpts` is empty, has both methods or `ServiceUserCredentials` lacks a required field |
 | `ErrBadRequestStatusText` | `New`: `RetryPolicy` has a negative value |
 | `ErrInvalidCredentials` | A request: Keystone rejected the credentials of the service user (401) |
-| `ErrAuthTokenUnathorized` | A request: the API rejected the token. With `ServiceUser` it is returned after one repeat with a new token |
+| `ErrAuthTokenUnathorized` | A request: the API rejected the token. With `ServiceUserCredentials` it is returned after one repeat with a new token |
 | `ErrCannotFormatEndpoint` | A request: the Keystone catalog has no single valid public URL of the service |
 
 Other failures of a token request are reported with the same errors as failures of the API, for example

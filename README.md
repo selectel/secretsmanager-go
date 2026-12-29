@@ -22,7 +22,7 @@ go get github.com/selectel/secretsmanager-go
 To work with Selectel API you're gonna need a Selectel account and one of the two authentication methods.
 Exactly one of them must be set in `AuthOpts`:
 
-| | `ServiceUser` | `KeystoneToken` |
+| | `ServiceUserCredentials` | `KeystoneToken` |
 |---|---|---|
 | What you pass | Credentials of a service user | A ready [Keystone Token](https://developers.selectel.com/docs/control-panel/authorization/#keystone-token) |
 | Token | Issued and renewed by the client | Used as is, the client cannot renew it |
@@ -33,7 +33,7 @@ Exactly one of them must be set in `AuthOpts`:
 ```go
 cl, err := secretsmanager.New(
 	secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{
-		ServiceUser: &secretsmanager.ServiceUserCredentials{
+		ServiceUserCredentials: &secretsmanager.ServiceUserCredentials{
 			AccountID: os.Getenv("SELECTEL_ACCOUNT_ID"),
 			ProjectID: os.Getenv("SELECTEL_PROJECT_ID"),
 			Username:  os.Getenv("SELECTEL_USERNAME"),
@@ -55,10 +55,10 @@ A full program is in [📄 examples/list-with-service-user](./examples/list-with
 The address of each API is chosen in this order:
 
 1. The URL set with `WithCustomURLSecrets` or `WithCustomURLCertificates`.
-2. With `ServiceUser`: the public URL of the `secrets-manager` or `certificate-manager` service
-   in the Keystone catalog. If the catalog has no such URL or has different ones, requests fail
-   with `ErrCannotFormatEndpoint`, then set the URL with the option. An empty custom URL also means
-   "take it from the catalog".
+2. With `ServiceUserCredentials`: the public URL of the `secrets-manager` or `certificate-manager`
+   service in the Keystone catalog. If the catalog has no such URL or has different ones, requests
+   fail with `ErrCannotFormatEndpoint`, then set the URL with the option. An empty custom URL also
+   means "take it from the catalog".
 3. With `KeystoneToken`: the default URL, `https://cloud.api.selcloud.ru/secrets-manager/`
    or `https://cloud.api.selcloud.ru/certificate-manager/`.
 
@@ -78,8 +78,8 @@ secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interva
   although the deletion succeeded.
 - The lookup of an address in the Keystone catalog and the request itself count their retries
   separately, so one call may make up to `MaxRetries` retries for each.
-- The one repeat with a new token after a rejected one (401, `ServiceUser` only) does not depend
-  on the policy, applies to any method and does not count towards `MaxRetries`.
+- The one repeat with a new token after a rejected one (401, `ServiceUserCredentials` only)
+  does not depend on the policy, applies to any method and does not count towards `MaxRetries`.
 
 ## Usage
 > [!NOTE]

@@ -191,7 +191,7 @@ func requireRequestsTo(
 func TestNewServiceUserDoesNotUseNetwork(t *testing.T) {
 	cloud := newFakeCloud()
 
-	newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUser: serviceUser()})
+	newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
 
 	require.Empty(t, cloud.tokenRequests)
 	require.Empty(t, cloud.apiRequests)
@@ -201,12 +201,14 @@ func TestNewInvalidServiceUser(t *testing.T) {
 	with := func(change func(*secretsmanager.ServiceUserCredentials)) *secretsmanager.AuthOpts {
 		user := serviceUser()
 		change(user)
-		return &secretsmanager.AuthOpts{ServiceUser: user}
+		return &secretsmanager.AuthOpts{ServiceUserCredentials: user}
 	}
 	tests := map[string]*secretsmanager.AuthOpts{
-		"Both methods":       {KeystoneToken: "token", ServiceUser: serviceUser()},
-		"Token and empty":    {KeystoneToken: "token", ServiceUser: &secretsmanager.ServiceUserCredentials{}},
-		"Empty service user": {ServiceUser: &secretsmanager.ServiceUserCredentials{}},
+		"Both methods": {KeystoneToken: "token", ServiceUserCredentials: serviceUser()},
+		"Token and empty": {
+			KeystoneToken: "token", ServiceUserCredentials: &secretsmanager.ServiceUserCredentials{},
+		},
+		"Empty service user": {ServiceUserCredentials: &secretsmanager.ServiceUserCredentials{}},
 		"No account ID":      with(func(u *secretsmanager.ServiceUserCredentials) { u.AccountID = "" }),
 		"No project ID":      with(func(u *secretsmanager.ServiceUserCredentials) { u.ProjectID = "" }),
 		"No username":        with(func(u *secretsmanager.ServiceUserCredentials) { u.Username = "" }),
@@ -235,7 +237,7 @@ func TestNewInvalidServiceUser(t *testing.T) {
 
 func TestServiceUserAddressFromCatalog(t *testing.T) {
 	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUser: serviceUser()})
+	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
 
 	requireRequestsTo(t, cloud, cl, secretOperations(), "https://catalog.test/secrets-manager/v1/")
 	requireRequestsTo(t, cloud, cl, certificateOperations(), "https://catalog.test/certificate-manager/v1/cert")
@@ -247,7 +249,7 @@ func TestServiceUserCustomAuthURL(t *testing.T) {
 	cloud := newFakeCloud()
 	user := serviceUser()
 	user.AuthURL = "https://keystone.test/v3"
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUser: user})
+	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: user})
 
 	_, err := cl.Secrets.List(context.Background())
 
@@ -257,7 +259,7 @@ func TestServiceUserCustomAuthURL(t *testing.T) {
 
 func TestCustomURLWinsOverCatalog(t *testing.T) {
 	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUser: serviceUser()},
+	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
 		secretsmanager.WithCustomURLSecrets("https://custom.test/secrets/"),
 		secretsmanager.WithCustomURLCertificates("https://custom.test/certificates/"),
 	)
@@ -268,7 +270,7 @@ func TestCustomURLWinsOverCatalog(t *testing.T) {
 
 func TestCustomURLOfOneService(t *testing.T) {
 	cloud := newFakeCloud()
-	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUser: serviceUser()},
+	cl := newClient(t, cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()},
 		secretsmanager.WithCustomURLSecrets("https://custom.test/secrets/"),
 	)
 
@@ -317,7 +319,7 @@ func TestServiceUserAddressErrors(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			cl := newClient(t, test.cloud, &secretsmanager.AuthOpts{ServiceUser: serviceUser()})
+			cl := newClient(t, test.cloud, &secretsmanager.AuthOpts{ServiceUserCredentials: serviceUser()})
 
 			for _, op := range append(secretOperations(), certificateOperations()...) {
 				err := op.call(context.Background(), cl)

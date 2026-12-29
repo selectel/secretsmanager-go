@@ -21,7 +21,7 @@ func main() {
 
 	// Setting Up Client. It issues tokens itself and takes API addresses from the Keystone catalog.
 	cl, err := secretsmanager.New(
-		secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUser: user}),
+		secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: user}),
 		secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: 3, Interval: time.Second}),
 	)
 	if err != nil {

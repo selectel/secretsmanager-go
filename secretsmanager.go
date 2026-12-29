@@ -47,9 +47,9 @@ type ServiceUserCredentials struct {
 type AuthOpts struct {
 	// KeystoneToken is a ready token, the client cannot renew it.
 	KeystoneToken string
-	// ServiceUser makes the client issue tokens itself and take the addresses
+	// ServiceUserCredentials makes the client issue tokens itself and take the addresses
 	// of the services from the Keystone catalog.
-	ServiceUser *ServiceUserCredentials
+	ServiceUserCredentials *ServiceUserCredentials
 }
 
 // WithAuthOpts is a functional parameter for SecretsManagerClient, used to set on of implementations of AuthType.
@@ -60,8 +60,8 @@ func WithAuthOpts(authOpts *AuthOpts) ClientOption {
 }
 
 // WithCustomURLSecrets sets the URL of the secrets API instead of the one
-// from the Keystone catalog (ServiceUser) or the default one (KeystoneToken).
-// With ServiceUser an empty URL is the same as no option: the catalog is used.
+// from the Keystone catalog (ServiceUserCredentials) or the default one (KeystoneToken).
+// With ServiceUserCredentials an empty URL is the same as no option: the catalog is used.
 func WithCustomURLSecrets(url string) ClientOption {
 	return func(c *Client) {
 		c.cfg.customURLSecrets = &url
@@ -69,8 +69,8 @@ func WithCustomURLSecrets(url string) ClientOption {
 }
 
 // WithCustomURLCertificates sets the URL of the certificates API instead of the one
-// from the Keystone catalog (ServiceUser) or the default one (KeystoneToken).
-// With ServiceUser an empty URL is the same as no option: the catalog is used.
+// from the Keystone catalog (ServiceUserCredentials) or the default one (KeystoneToken).
+// With ServiceUserCredentials an empty URL is the same as no option: the catalog is used.
 func WithCustomURLCertificates(url string) ClientOption {
 	return func(c *Client) {
 		c.cfg.customURLCertificates = &url
@@ -151,7 +151,7 @@ func New(options ...ClientOption) (*Client, error) {
 	httpClient.Retry = retry.Policy(cl.cfg.retryPolicy)
 
 	fallbackSecrets, fallbackCertificates := defaultAPIURLSecrets, defaultAPIURLUserCertificates
-	if cl.cfg.authOpts.ServiceUser != nil {
+	if cl.cfg.authOpts.ServiceUserCredentials != nil {
 		// An empty URL is looked up in the catalog when a request is made.
 		httpClient.URLsFromCatalog = true
 		fallbackSecrets, fallbackCertificates = "", ""
@@ -173,14 +173,14 @@ func newAuth(authOpts *AuthOpts, httpClient *http.Client) (auth.Type, error) {
 		}
 	}
 
-	if authOpts.ServiceUser != nil {
+	if authOpts.ServiceUserCredentials != nil {
 		if authOpts.KeystoneToken != "" {
 			return nil, secretsmanagererrors.Error{
 				Err:  secretsmanagererrors.ErrClientNoAuthOpts,
-				Desc: "set either KeystoneToken or ServiceUser in AuthOpts, not both",
+				Desc: "set either KeystoneToken or ServiceUserCredentials in AuthOpts, not both",
 			}
 		}
-		return newServiceUserAuth(*authOpts.ServiceUser, httpClient)
+		return newServiceUserAuth(*authOpts.ServiceUserCredentials, httpClient)
 	}
 
 	var authType auth.Type

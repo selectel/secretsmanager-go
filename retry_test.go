@@ -170,7 +170,7 @@ func (c *flakyCloud) client(t *testing.T, options ...secretsmanager.ClientOption
 	t.Helper()
 	user := serviceUser()
 	user.AuthURL = c.server.URL + "/v3"
-	return c.clientWith(t, &secretsmanager.AuthOpts{ServiceUser: user}, options...)
+	return c.clientWith(t, &secretsmanager.AuthOpts{ServiceUserCredentials: user}, options...)
 }
 
 func (c *flakyCloud) clientWith(
@@ -438,7 +438,7 @@ func TestNoRetryOfCertificateErrors(t *testing.T) {
 
 	for name, authOpts := range map[string]*secretsmanager.AuthOpts{
 		"API":      {KeystoneToken: "token"},
-		"Keystone": {ServiceUser: user},
+		"Keystone": {ServiceUserCredentials: user},
 	} {
 		transport := &countingTransport{}
 		cl, err := secretsmanager.New(
@@ -498,7 +498,7 @@ func TestNoRetryOfUnparsableAuthURL(t *testing.T) {
 		"catalog": nil, "custom URL": {secretsmanager.WithCustomURLSecrets("https://custom.test/")},
 	} {
 		cl, err := secretsmanager.New(append(options,
-			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUser: user}),
+			secretsmanager.WithAuthOpts(&secretsmanager.AuthOpts{ServiceUserCredentials: user}),
 			secretsmanager.WithRetryPolicy(secretsmanager.RetryPolicy{MaxRetries: maxRetries, Interval: time.Hour}),
 		)...)
 		require.NoError(t, err)
