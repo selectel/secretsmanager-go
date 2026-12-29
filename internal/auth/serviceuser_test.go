@@ -105,7 +105,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestServiceUserTokenRequest(t *testing.T) {
 	ks := newFakeKeystone(t)
 
-	token, err := newServiceUser(t, ks.credentials(), nil).Token(context.Background())
+	token, err := newServiceUser(t, ks.credentials(), http.DefaultClient).Token(context.Background())
 
 	require.NoError(t, err)
 	assert.Equal(t, "token-1", token)
@@ -130,7 +130,7 @@ func TestServiceUserRequiresAllCredentials(t *testing.T) {
 			creds := full
 			reset(&creds)
 
-			_, err := auth.NewServiceUserAuth(creds, nil)
+			_, err := auth.NewServiceUserAuth(creds, http.DefaultClient)
 
 			require.ErrorIs(t, err, secretsmanagererrors.ErrClientNoAuthOpts)
 		})
@@ -148,7 +148,7 @@ func TestServiceUserTokenReuse(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ks := newFakeKeystone(t)
 			ks.ttl = test.ttl
-			a := newServiceUser(t, ks.credentials(), nil)
+			a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 			_, err := a.Token(context.Background())
 			require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestServiceUserTokenReuse(t *testing.T) {
 func TestServiceUserConcurrentCallsIssueOnce(t *testing.T) {
 	ks := newFakeKeystone(t)
 	ks.gate = make(chan struct{})
-	a := newServiceUser(t, ks.credentials(), nil)
+	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 	var wg sync.WaitGroup
 	tokens := make([]string, 20)
@@ -189,7 +189,7 @@ func TestServiceUserConcurrentCallsIssueOnce(t *testing.T) {
 func TestServiceUserCanceledCallerDoesNotAbortTheIssue(t *testing.T) {
 	ks := newFakeKeystone(t)
 	ks.gate = make(chan struct{})
-	a := newServiceUser(t, ks.credentials(), nil)
+	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	first := make(chan error, 1)
@@ -229,7 +229,7 @@ func TestServiceUserIssueIsBounded(t *testing.T) {
 
 func TestServiceUserInvalidate(t *testing.T) {
 	ks := newFakeKeystone(t)
-	a := newServiceUser(t, ks.credentials(), nil)
+	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 	old, err := a.Token(context.Background())
 	require.NoError(t, err)
@@ -259,7 +259,7 @@ func TestServiceUserKeystoneStatus(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			ks := newFakeKeystone(t)
 			ks.status = status
-			a := newServiceUser(t, ks.credentials(), nil)
+			a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 			_, err := a.Token(context.Background())
 
@@ -300,7 +300,7 @@ func TestServiceUserMalformedResponse(t *testing.T) {
 				_, _ = w.Write([]byte(test.body))
 			})
 
-			_, err := newServiceUser(t, ks.credentials(), nil).Token(context.Background())
+			_, err := newServiceUser(t, ks.credentials(), http.DefaultClient).Token(context.Background())
 
 			require.ErrorIs(t, err, secretsmanagererrors.ErrCannotUnmarshalBody)
 			assert.NotContains(t, err.Error(), "leaked-token")
@@ -318,7 +318,7 @@ func TestServiceUserBrokenResponseBody(t *testing.T) {
 		_, _ = w.Write([]byte(`{"token":{`))
 	})
 
-	_, err := newServiceUser(t, ks.credentials(), nil).Token(context.Background())
+	_, err := newServiceUser(t, ks.credentials(), http.DefaultClient).Token(context.Background())
 
 	require.ErrorIs(t, err, secretsmanagererrors.ErrInternalAppError)
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)
@@ -370,7 +370,7 @@ func TestServiceUserEndpoint(t *testing.T) {
 
 	ks := newFakeKeystone(t)
 	ks.catalog = []catalogEntry{publicEndpoints("secrets-manager", regions...), internal}
-	a := newServiceUser(t, ks.credentials(), nil)
+	a := newServiceUser(t, ks.credentials(), http.DefaultClient)
 
 	_, err := a.Token(context.Background())
 	require.NoError(t, err)
@@ -399,7 +399,9 @@ func TestServiceUserEndpointError(t *testing.T) {
 			ks := newFakeKeystone(t)
 			ks.catalog = catalog
 
-			_, err := newServiceUser(t, ks.credentials(), nil).Endpoint(context.Background(), "secrets-manager")
+			a := newServiceUser(t, ks.credentials(), http.DefaultClient)
+
+			_, err := a.Endpoint(context.Background(), "secrets-manager")
 
 			require.ErrorIs(t, err, secretsmanagererrors.ErrCannotFormatEndpoint)
 			assert.Contains(t, err.Error(), "secrets-manager")
@@ -413,7 +415,7 @@ func TestServiceUserEndpointKeystoneError(t *testing.T) {
 	ks := newFakeKeystone(t)
 	ks.status = http.StatusUnauthorized
 
-	_, err := newServiceUser(t, ks.credentials(), nil).Endpoint(context.Background(), "secrets-manager")
+	_, err := newServiceUser(t, ks.credentials(), http.DefaultClient).Endpoint(context.Background(), "secrets-manager")
 
 	require.ErrorIs(t, err, secretsmanagererrors.ErrInvalidCredentials)
 	assert.NotContains(t, err.Error(), password)
@@ -436,7 +438,7 @@ func TestKeystoneTokenAuth(t *testing.T) {
 func TestTokenUnparsableAuthURL(t *testing.T) {
 	a, err := auth.NewServiceUserAuth(auth.Credentials{
 		AuthURL: "://keystone", AccountID: "1", ProjectID: "2", Username: "3", Password: password,
-	}, nil)
+	}, http.DefaultClient)
 	require.NoError(t, err)
 
 	token, err := a.Token(context.Background())

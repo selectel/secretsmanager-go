@@ -37,7 +37,7 @@ type Credentials struct {
 }
 
 // NewServiceUserAuth returns an auth that issues Keystone tokens with the password grant.
-// http.DefaultClient is used if httpClient is nil.
+// The token requests are sent with httpClient, which must not be nil.
 func NewServiceUserAuth(creds Credentials, httpClient *http.Client) (Type, error) {
 	for _, value := range []string{creds.AuthURL, creds.AccountID, creds.ProjectID, creds.Username, creds.Password} {
 		if value == "" {
@@ -47,10 +47,6 @@ func NewServiceUserAuth(creds Credentials, httpClient *http.Client) (Type, error
 			}
 		}
 	}
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-
 	return &serviceUserAuth{creds: creds, client: httpClient}, nil
 }
 

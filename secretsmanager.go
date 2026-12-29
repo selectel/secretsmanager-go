@@ -141,13 +141,16 @@ func New(options ...ClientOption) (*Client, error) {
 	}
 
 	// Tokens of a service user are requested with the same HTTP client as the API.
-	httpClient := httpclient.New(nil, cl.cfg.customHTTPClient)
+	client := cl.cfg.customHTTPClient
+	if client == nil {
+		client = httpclient.NewDefaultClient()
+	}
 
-	auth, err := newAuth(cl.cfg.authOpts, httpClient.Client)
+	auth, err := newAuth(cl.cfg.authOpts, client)
 	if err != nil {
 		return nil, err
 	}
-	httpClient.Auth = auth
+	httpClient := httpclient.New(auth, client)
 	httpClient.Retry = retry.Policy(cl.cfg.retryPolicy)
 
 	fallbackSecrets, fallbackCertificates := defaultAPIURLSecrets, defaultAPIURLUserCertificates

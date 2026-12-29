@@ -61,10 +61,6 @@ type HTTPClient struct {
 }
 
 func New(auth auth.Type, httpClient *http.Client) *HTTPClient {
-	if httpClient == nil {
-		httpClient = newHTTPClient()
-	}
-
 	return &HTTPClient{
 		Client: httpClient,
 		Auth:   auth,
@@ -271,8 +267,8 @@ func truncateAtRuneBoundary(text string, limit int) string {
 	return text[:limit]
 }
 
-// newHTTPClient returns a reference to an initialized and configured HTTP client.
-func newHTTPClient() *http.Client {
+// NewDefaultClient returns the HTTP client used when no custom one is set.
+func NewDefaultClient() *http.Client {
 	return &http.Client{
 		Timeout:   defaultHTTPTimeout * time.Second,
 		Transport: newHTTPTransport(),
